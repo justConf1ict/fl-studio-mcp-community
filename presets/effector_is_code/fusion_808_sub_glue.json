@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "808 Fusion Sub-Punch",
+  "slug": "fusion_808_sub_glue",
+  "description": "Strict mono Neo-Soul 808 shaper: clean sub fundamental, warm 2nd-harmonic low body (80-220 Hz), and 520 Hz velvet lowpass",
+  "cmajor_code": "processor Fusion808SubPunch\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float cutoff    [[ name: \"Cutoff\",     min: 180.0, max: 1800.0, init: 520.0, unit: \"Hz\" ]];\n    input event float punch     [[ name: \"Attack\",     min: 0.0,   max: 9.0,    init: 3.0,   unit: \"dB\" ]];\n    input event float subWeight [[ name: \"Sub Weight\", min: -3.0,  max: 6.0,    init: 1.2,   unit: \"dB\" ]];\n    input event float drive     [[ name: \"808 Warmth\", min: 0.0,   max: 14.0,   init: 4.8,   unit: \"dB\" ]];\n    input event float tightness [[ name: \"Tightness\",  min: 0.0,   max: 100.0,  init: 75.0,  unit: \"%\" ]];\n\n    float baseCut = 520.0f;\n    float punchLin = 1.41f;\n    float subLin = 1.15f;\n    float drvLin = 1.74f;\n    float tightAmt = 0.75f;\n\n    float fastEnv = 0.0f;\n    float slowEnv = 0.0f;\n    float lp1 = 0.0f;\n    float lp2 = 0.0f;\n    float subLp = 0.0f;\n    float hpDc = 0.0f;\n\n    event cutoff (float v)    { baseCut = v; }\n    event punch (float v)     { punchLin = std::levels::dBtoGain (v); }\n    event subWeight (float v) { subLin = std::levels::dBtoGain (v); }\n    event drive (float v)     { drvLin = std::levels::dBtoGain (v); }\n    event tightness (float v) { tightAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let mono = 0.5f * (in[0] + in[1]);\n            let aMag = abs (mono);\n            fastEnv += (aMag - fastEnv) * (1.0f - exp (-1.0f / (0.004f * fs)));\n            slowEnv += (aMag - slowEnv) * (1.0f - exp (-1.0f / ((0.12f - 0.06f * tightAmt) * fs)));\n            let trans = 1.0f + clamp ((fastEnv - slowEnv) * 3.5f, 0.0f, 0.9f) * (punchLin - 1.0f);\n\n            // Asymmetric tube drive builds rich 80-220 Hz low harmonics (matches Lemon Tree 47% low!)\n            let sat = (tanh (mono * drvLin * trans + 0.18f) - tanh (0.18f)) / max (1.0f, drvLin * 0.52f);\n            let subA = clamp (1.0f - exp (-6.2831853f * 95.0f / fs), 0.001f, 0.4f);\n            subLp += (mono - subLp) * subA;\n            let body = sat * 1.16f + subLp * (subLin - 1.0f) * 0.45f;\n\n            let dynHz = clamp (baseCut + fastEnv * 900.0f, 120.0f, min (2400.0f, fs * 0.35f));\n            let fA = clamp (1.0f - exp (-6.2831853f * dynHz / fs), 0.002f, 0.90f);\n            lp1 += (body - lp1) * fA;\n            lp2 += (lp1 - lp2) * fA;\n\n            let hpA = clamp (1.0f - exp (-6.2831853f * 28.0f / fs), 0.0005f, 0.1f);\n            hpDc += (lp2 - hpDc) * hpA;\n            let clean = tanh ((lp2 - hpDc) * 1.15f) * 0.92f;\n\n            out <- float<2> (clean, clean);\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "808 Fusion Sub-Punch",
+    "subtitle": "Mono 808 anchor + warm 80-220 Hz body harmonics",
+    "theme": "peach",
+    "visualizer": "spectrum",
+    "xy_pads": [
+      {
+        "label": "Drive x Cutoff",
+        "x": "drive",
+        "y": "cutoff",
+        "group": "Harmonics"
+      }
+    ],
+    "groups": {
+      "drive": "Harmonics",
+      "cutoff": "Harmonics",
+      "subWeight": "Sub",
+      "punch": "Sub",
+      "tightness": "Dynamics"
+    }
+  },
+  "mix": 0.96,
+  "param_values": {
+    "cutoff": 520.0,
+    "punch": 3.0,
+    "subWeight": 1.2,
+    "drive": 4.8,
+    "tightness": 75.0
+  }
+}

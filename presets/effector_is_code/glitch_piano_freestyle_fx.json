@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Freestyle Glitch Piano Spark",
+  "slug": "glitch_piano_freestyle_fx",
+  "description": "Rob-Araujo jazz-fusion freestyle piano processor: hammer clarity, 84 BPM 32nd/16th ping-pong micro-flicks, and stereo glass chorus",
+  "cmajor_code": "processor FreestyleGlitchPianoSpark\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float clarity    [[ name: \"Hammer Air\", min: 0.0, max: 9.0,   init: 4.2,  unit: \"dB\" ]];\n    input event float stutterMix [[ name: \"Micro Flick\",min: 0.0, max: 100.0, init: 48.0, unit: \"%\" ]];\n    input event float echoMix    [[ name: \"Echo Mix\",   min: 0.0, max: 100.0, init: 36.0, unit: \"%\" ]];\n    input event float echoFb     [[ name: \"Feedback\",   min: 0.0, max: 65.0,  init: 32.0, unit: \"%\" ]];\n    input event float airWidth   [[ name: \"Width\",      min: 0.0, max: 100.0, init: 84.0, unit: \"%\" ]];\n\n    float airLin = 1.62f;\n    float sMix = 0.48f;\n    float eMix = 0.36f;\n    float eFb = 0.32f;\n    float wAmt = 0.84f;\n\n    float<2>[65536] echoBuf;\n    wrap<65536> ewp;\n    float<2>[16384] stBuf;\n    wrap<16384> swp;\n    int stCount = 0;\n    int stPhase = 0;\n    int stFreeze = 0;\n\n    float<2> hpState = 0.0f;\n    float<2> airLp = 0.0f;\n    float<2> echoLp = 0.0f;\n\n    event clarity (float v)    { airLin = std::levels::dBtoGain (v); }\n    event stutterMix (float v) { sMix = v * 0.01f; }\n    event echoMix (float v)    { eMix = v * 0.01f; }\n    event echoFb (float v)     { eFb = v * 0.01f; }\n    event airWidth (float v)   { wAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            // Highpass below 150 Hz so wild piano runs stay sparkling clean above the 808!\n            let hpA = clamp (1.0f - exp (-6.2831853f * 150.0f / fs), 0.001f, 0.3f);\n            hpState += (in - hpState) * hpA;\n            let sig = in - hpState;\n\n            // Hammer presence lift above 2.0 kHz\n            let airA = clamp (1.0f - exp (-6.2831853f * 2000.0f / fs), 0.01f, 0.9f);\n            airLp += (sig - airLp) * airA;\n            let crisp = airLp + (sig - airLp) * airLin;\n\n            // 84 BPM 32nd-note (89.3 ms) micro-glitch stereo flick on accented phrases\n            let sliceN = max (256, min (8000, int (0.0893f * fs)));\n            stBuf[swp] = crisp;\n            if (stCount == 0)\n                stFreeze = int (swp) - sliceN;\n\n            let frac = float (stCount) / float (sliceN);\n            let win = 0.5f - 0.5f * cos (6.2831853f * frac);\n            // Reverse micro-grain on phase 5, double-time 64th repeat on phase 7!\n            let rIdx = (stPhase == 5) ? (stFreeze + sliceN - 1 - stCount)\n                     : ((stPhase == 7) ? (stFreeze + (stCount % max (128, sliceN / 2)))\n                                       : (stFreeze + stCount));\n            let flickGate = (stPhase == 5 || stPhase == 7) ? 0.95f : ((stPhase == 3) ? 0.50f : 0.0f);\n            let rawSt = stBuf[wrap<16384> (rIdx)] * win * flickGate;\n            let sign = (stPhase % 2 == 0) ? 1.0f : -1.0f;\n            let pannedSt = float<2> (rawSt[1] * (0.65f + 0.35f * sign), rawSt[0] * (0.65f - 0.35f * sign));\n\n            let glitched = crisp + pannedSt * (sMix * 0.72f);\n\n            // 84 BPM ping-pong echo (L=16th 178.6ms, R=triplet-8th 238.1ms for chaotic polyrhythm!)\n            let tapL = max (64, min (65000, int (0.1786f * fs)));\n            let tapR = max (64, min (65000, int (0.2381f * fs)));\n            let del = float<2> (echoBuf[wrap<65536> (int (ewp) - tapL)][0],\n                                echoBuf[wrap<65536> (int (ewp) - tapR)][1]);\n            let eLpA = clamp (1.0f - exp (-6.2831853f * 5800.0f / fs), 0.01f, 0.95f);\n            echoLp += (del - echoLp) * eLpA;\n            echoBuf[ewp] = tanh (glitched + float<2> (echoLp[1], echoLp[0]) * eFb);\n\n            let combined = glitched + echoLp * eMix;\n            let mid = 0.5f * (combined[0] + combined[1]);\n            let side = 0.5f * (combined[0] - combined[1]) * (0.65f + wAmt * 0.85f);\n\n            swp++;\n            ewp++;\n            stCount++;\n            if (stCount >= sliceN)\n            {\n                stCount = 0;\n                stPhase = (stPhase + 1) % 8;\n            }\n\n            out <- tanh (float<2> (mid + side, mid - side) * 0.92f);\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Freestyle Glitch Piano Spark",
+    "subtitle": "Crisp jazz piano hammers + 84 BPM stereo micro-stutter echo",
+    "theme": "mint",
+    "visualizer": "waveform",
+    "xy_pads": [
+      {
+        "label": "Stutter x Echo",
+        "x": "stutterMix",
+        "y": "echoMix",
+        "group": "Glitch"
+      }
+    ],
+    "groups": {
+      "clarity": "Tone",
+      "stutterMix": "Glitch",
+      "echoMix": "Glitch",
+      "echoFb": "Space",
+      "airWidth": "Space"
+    }
+  },
+  "mix": 0.68,
+  "param_values": {
+    "clarity": 2.2,
+    "stutterMix": 52.0,
+    "echoMix": 38.0,
+    "echoFb": 36.0,
+    "airWidth": 82.0
+  }
+}

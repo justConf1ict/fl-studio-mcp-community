@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Lemon Tree Singing Lead",
+  "slug": "lemon_tree_singing_lead",
+  "description": "Warm, vocal-like Rob Araujo fusion synth lead processor: soft analog formant warmth, subtle expressive pitch vibrato, clean stereo space",
+  "cmajor_code": "processor LemonTreeSingingLead\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float warmth      [[ name: \"Analog Drive\", min: 0.0,   max: 12.0,   init: 3.8,    unit: \"dB\" ]];\n    input event float toneHz      [[ name: \"Velvet Tone\",  min: 1000.0,max: 9000.0, init: 3400.0, unit: \"Hz\" ]];\n    input event float vibDepth    [[ name: \"Vibrato\",      min: 0.0,   max: 100.0,  init: 26.0,   unit: \"%\" ]];\n    input event float chorusWidth [[ name: \"Width\",        min: 0.0,   max: 100.0,  init: 58.0,   unit: \"%\" ]];\n    input event float slapAir     [[ name: \"Room Slap\",    min: 0.0,   max: 60.0,   init: 22.0,   unit: \"%\" ]];\n\n    float drvLin = 1.55f;\n    float cutHz = 3400.0f;\n    float vibAmt = 0.26f;\n    float chAmt = 0.58f;\n    float slapAmt = 0.22f;\n\n    float<2>[16384] buf;\n    wrap<16384> wp;\n    float vibPh = 0.0f;\n    float chPh = 0.0f;\n    float<2> hpState = 0.0f;\n    float<2> lp1 = 0.0f;\n    float<2> lp2 = 0.0f;\n\n    event warmth (float v)      { drvLin = std::levels::dBtoGain (v); }\n    event toneHz (float v)      { cutHz = v; }\n    event vibDepth (float v)    { vibAmt = v * 0.01f; }\n    event chorusWidth (float v) { chAmt = v * 0.01f; }\n    event slapAir (float v)     { slapAmt = v * 0.01f; }\n\n    float<2> readFrac (float d)\n    {\n        let c = clamp (d, 2.0f, 16000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = buf[wrap<16384> (int (wp) - i0)];\n        let b = buf[wrap<16384> (int (wp) - i0 - 1)];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            // Clean 170 Hz HPF so Lead never crowds Rhodes/808\n            let hpA = clamp (1.0f - exp (-6.2831853f * 170.0f / fs), 0.001f, 0.3f);\n            hpState += (in - hpState) * hpA;\n            let sig = in - hpState;\n\n            buf[wp] = sig;\n            // Subtle 5.4 Hz musical vibrato + slow 0.65 Hz stereo chorus\n            vibPh += 6.2831853f * 5.4f / fs;\n            if (vibPh > 6.2831853f) vibPh -= 6.2831853f;\n            chPh += 6.2831853f * 0.65f / fs;\n            if (chPh > 6.2831853f) chPh -= 6.2831853f;\n\n            let vMod = 5.5f + vibAmt * 0.65f * sin (vibPh);\n            let sL = readFrac ((vMod + chAmt * 3.8f * sin (chPh)) * 0.001f * fs)[0];\n            let sR = readFrac ((vMod + 5.2f * chAmt + chAmt * 3.8f * cos (chPh)) * 0.001f * fs)[1];\n            let voice = float<2> (sig[0] * 0.35f + sL * 0.65f, sig[1] * 0.35f + sR * 0.65f);\n\n            // Warm analog saturation + silky 2-pole lowpass (zero harsh fizz!)\n            let driven = tanh (voice * drvLin) / max (1.0f, drvLin * 0.68f);\n            let fA = clamp (1.0f - exp (-6.2831853f * min (cutHz, fs * 0.40f) / fs), 0.005f, 0.94f);\n            lp1 += (driven - lp1) * fA;\n            lp2 += (lp1 - lp2) * fA;\n\n            // Subtle short studio room slap (58ms L / 74ms R, zero feedback wash!)\n            let slapL = readFrac (0.058f * fs)[1];\n            let slapR = readFrac (0.074f * fs)[0];\n            let finalSig = lp2 + float<2> (slapL, slapR) * (slapAmt * 0.38f);\n\n            wp++;\n            out <- finalSig * 0.94f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Lemon Tree Singing Lead",
+    "subtitle": "Vocal analog warmth + subtle expressive vibrato & clean space",
+    "theme": "mint",
+    "visualizer": "waveform",
+    "xy_pads": [
+      {
+        "label": "Warmth x Tone",
+        "x": "warmth",
+        "y": "toneHz",
+        "group": "Voice"
+      }
+    ],
+    "groups": {
+      "warmth": "Voice",
+      "toneHz": "Voice",
+      "vibDepth": "Expression",
+      "chorusWidth": "Space",
+      "slapAir": "Space"
+    }
+  },
+  "mix": 0.78,
+  "param_values": {
+    "warmth": 3.2,
+    "toneHz": 5200.0,
+    "vibDepth": 28.0,
+    "chorusWidth": 90.0,
+    "slapAir": 34.0
+  }
+}

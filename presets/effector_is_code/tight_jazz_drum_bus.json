@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "name": "Tight Neo-Jazz Drum Bus",
+  "slug": "tight_jazz_drum_bus",
+  "description": "Punchy, woody, dead-center focused Chris-Dave drum bus: tight stereo core (S/M < 0.12), warm tape snap, and dark-velvet 10 kHz top",
+  "cmajor_code": "processor TightNeoJazzDrumBus\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float punch     [[ name: \"Snap\",       min: 0.0,    max: 9.0,     init: 3.4,    unit: \"dB\" ]];\n    input event float tapeGlue  [[ name: \"Tape Glue\",  min: 0.0,    max: 10.0,    init: 3.8,    unit: \"dB\" ]];\n    input event float topTone   [[ name: \"Top Velvet\", min: 3500.0, max: 16000.0, init: 9600.0, unit: \"Hz\" ]];\n    input event float monoFocus [[ name: \"Mono Focus\", min: 0.0,    max: 100.0,   init: 78.0,   unit: \"%\" ]];\n\n    float punchLin = 1.48f;\n    float glueLin = 1.55f;\n    float cutHz = 9600.0f;\n    float focusAmt = 0.78f;\n\n    float fastEnv = 0.0f;\n    float slowEnv = 0.0f;\n    float<2> lpState = 0.0f;\n    float<2> subLp = 0.0f;\n\n    event punch (float v)     { punchLin = std::levels::dBtoGain (v); }\n    event tapeGlue (float v)  { glueLin = std::levels::dBtoGain (v); }\n    event topTone (float v)   { cutHz = v; }\n    event monoFocus (float v) { focusAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let mag = 0.5f * (abs (in[0]) + abs (in[1]));\n            fastEnv += (mag - fastEnv) * (1.0f - exp (-1.0f / (0.003f * fs)));\n            slowEnv += (mag - slowEnv) * (1.0f - exp (-1.0f / (0.045f * fs)));\n            let trans = 1.0f + clamp ((fastEnv - slowEnv) * 4.2f, 0.0f, 1.1f) * (punchLin - 1.0f);\n            let snapped = in * trans;\n\n            // Keep low end (<180Hz) 100% mono and narrow overall drum width to match Lemon Tree (S/M ~0.04-0.12)!\n            let subA = clamp (1.0f - exp (-6.2831853f * 180.0f / fs), 0.001f, 0.4f);\n            subLp += (snapped - subLp) * subA;\n            let subM = 0.5f * (subLp[0] + subLp[1]);\n            let top = snapped - subLp;\n            let tMid = 0.5f * (top[0] + top[1]);\n            let tSide = 0.5f * (top[0] - top[1]) * (1.0f - focusAmt * 0.80f);\n            let focused = float<2> (subM + tMid + tSide, subM + tMid - tSide);\n\n            // Warm tape saturation + smooth top roll-off (eliminates harsh digital hat fizz)\n            let glued = tanh (focused * glueLin) / max (1.0f, glueLin * 0.66f);\n            let fA = clamp (1.0f - exp (-6.2831853f * min (cutHz, fs * 0.42f) / fs), 0.01f, 0.96f);\n            lpState += (glued - lpState) * fA;\n\n            out <- lpState * 0.94f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Tight Neo-Jazz Drum Bus",
+    "subtitle": "Woody punch + dead-center mono focus + warm tape glue",
+    "theme": "rose",
+    "visualizer": "dynamics",
+    "xy_pads": [
+      {
+        "label": "Punch x Glue",
+        "x": "punch",
+        "y": "tapeGlue",
+        "group": "Core"
+      }
+    ],
+    "groups": {
+      "punch": "Core",
+      "tapeGlue": "Core",
+      "topTone": "Tone",
+      "monoFocus": "Space"
+    }
+  },
+  "mix": 0.95,
+  "param_values": {
+    "punch": 4.2,
+    "tapeGlue": 4.2,
+    "topTone": 13000.0,
+    "monoFocus": 64.0
+  }
+}

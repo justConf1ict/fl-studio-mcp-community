@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "Lemon Tree Spectral Glitch Send",
+  "slug": "lemon_tree_microglitch_send",
+  "description": "84 BPM-synced 3-lane parallel granular micro-glitch + liquid resonant formant sweep (dynamically automated via FL slot wet)",
+  "cmajor_code": "processor LemonTreeSpectralGlitchSend\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float density  [[ name: \"Density\",   min: 1.4,  max: 14.0, init: 5.6,  unit: \"Hz\" ]];\n    input event float shimmer  [[ name: \"Shimmer\",   min: 0.0,  max: 100.0, init: 80.0, unit: \"%\" ]];\n    input event float formantQ [[ name: \"Formant Q\", min: 0.10, max: 0.78, init: 0.66, unit: \"\" ]];\n    input event float scatter  [[ name: \"Scatter\",   min: 0.0,  max: 100.0, init: 90.0, unit: \"%\" ]];\n    input event float feedback [[ name: \"Feedback\",  min: 0.0,  max: 68.0, init: 46.0, unit: \"%\" ]];\n    input event float airGain  [[ name: \"Air\",       min: -6.0, max: 6.0,  init: 5.0,  unit: \"dB\" ]];\n\n    float gRate = 5.6f;\n    float shimAmt = 0.80f;\n    float resQ = 0.66f;\n    float scatAmt = 0.90f;\n    float fbAmt = 0.46f;\n    float airLin = 1.78f;\n\n    float<2>[96000] ring;\n    wrap<96000> wp;\n    float ph1 = 0.0f;\n    float ph2 = 0.333f;\n    float ph3 = 0.667f;\n\n    float<2> hpState = 0.0f;\n    float<2> svfLow = 0.0f;\n    float<2> svfBand = 0.0f;\n    float<2> airLp = 0.0f;\n\n    event density (float v)  { gRate = v; }\n    event shimmer (float v)  { shimAmt = v * 0.01f; }\n    event formantQ (float v) { resQ = v; }\n    event scatter (float v)  { scatAmt = v * 0.01f; }\n    event feedback (float v) { fbAmt = v * 0.01f; }\n    event airGain (float v)  { airLin = std::levels::dBtoGain (v); }\n\n    float<2> readFrac (float d)\n    {\n        let c = clamp (d, 4.0f, 95000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = ring[wrap<96000> (int (wp) - i0)];\n        let b = ring[wrap<96000> (int (wp) - i0 - 1)];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let hpA = clamp (1.0f - exp (-6.2831853f * 280.0f / fs), 0.002f, 0.5f);\n            hpState += (in - hpState) * hpA;\n            let cleanIn = in - hpState;\n\n            let inc = gRate / fs;\n            ph1 += inc;\n            if (ph1 >= 1.0f) ph1 -= 1.0f;\n            ph2 += inc * 1.5f;\n            if (ph2 >= 1.0f) ph2 -= 1.0f;\n            ph3 += inc * 0.75f;\n            if (ph3 >= 1.0f) ph3 -= 1.0f;\n\n            let w1 = 0.5f - 0.5f * cos (6.2831853f * ph1);\n            let w2 = 0.5f - 0.5f * cos (6.2831853f * ph2);\n            let w3 = 0.5f - 0.5f * cos (6.2831853f * ph3);\n\n            let d1 = (0.0893f + (1.0f - ph1) * 0.0893f) * fs;\n            let d2 = (0.1190f + (1.0f - ph2) * 0.030f) * fs;\n            let d3 = (0.1786f + ph3 * 0.1786f) * fs;\n\n            let s1 = readFrac (d1) * w1;\n            let s2 = readFrac (d2) * w2;\n            let s3 = readFrac (d3) * w3;\n\n            let pan1 = float<2> (1.0f, 1.0f - 0.75f * scatAmt);\n            let pan2 = float<2> (1.0f - 0.75f * scatAmt, 1.0f);\n            let pan3 = float<2> (0.72f + 0.28f * sin (6.2831853f * ph3), 0.72f - 0.28f * sin (6.2831853f * ph3));\n\n            let grains = (s1 * pan1 * (0.55f + 0.75f * shimAmt) + s2 * pan2 * 0.85f + s3 * pan3 * 0.75f) * 0.88f;\n\n            let lfo = 0.5f * (0.5f - 0.5f * cos (6.2831853f * ph1)) + 0.5f * (0.5f - 0.5f * cos (6.2831853f * ph3));\n            let sweepHz = 1150.0f + 3400.0f * lfo;\n            let fCut = clamp (2.0f * sin (3.14159265f * clamp (sweepHz, 220.0f, fs * 0.25f) / fs), 0.01f, 0.78f);\n            let damp = clamp (1.0f - resQ * 0.72f, 0.28f, 0.95f);\n            let hp = grains - svfLow - damp * svfBand;\n            svfBand = clamp (svfBand + fCut * hp, float<2> (-1.4f), float<2> (1.4f));\n            svfLow  = clamp (svfLow  + fCut * svfBand, float<2> (-1.4f), float<2> (1.4f));\n\n            let liquid = grains * 0.70f + svfBand * 0.95f;\n\n            let airA = clamp (1.0f - exp (-6.2831853f * 3200.0f / fs), 0.01f, 0.95f);\n            airLp += (liquid - airLp) * airA;\n            let aired = airLp + (liquid - airLp) * airLin;\n\n            let fbSig = float<2> (aired[1], aired[0]) * (fbAmt * 0.72f);\n            ring[wp] = tanh ((cleanIn + fbSig) * 0.88f);\n            wp++;\n\n            out <- aired * 1.18f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Lemon Tree Spectral Glitch Send",
+    "subtitle": "84 BPM harmonic micro-granulator + liquid formant sweep",
+    "theme": "lavender",
+    "visualizer": "waveform",
+    "xy_pads": [
+      {
+        "label": "Density x Shimmer",
+        "x": "density",
+        "y": "shimmer",
+        "group": "Grains"
+      },
+      {
+        "label": "Formant Q x Scatter",
+        "x": "formantQ",
+        "y": "scatter",
+        "group": "Liquid"
+      }
+    ],
+    "groups": {
+      "density": "Grains",
+      "shimmer": "Grains",
+      "formantQ": "Liquid",
+      "scatter": "Liquid",
+      "feedback": "Tail",
+      "airGain": "Tail"
+    }
+  },
+  "mix": 1.0,
+  "param_values": {
+    "density": 5.6,
+    "shimmer": 80.0,
+    "formantQ": 0.66,
+    "scatter": 90.0,
+    "feedback": 46.0,
+    "airGain": 5.0
+  }
+}

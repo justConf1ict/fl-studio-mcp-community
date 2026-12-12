@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "Velvet EP-5 Neo-Soul Polish",
+  "slug": "neo_jazz_rhodes_tape",
+  "description": "Warm, dark-velvet Lounge Lizard EP-5 companion: 110 Hz sub-clear, 4.4 kHz silky roll-off, gentle stereo tremolo (automated slot wet)",
+  "cmajor_code": "processor VelvetEp5NeoSoulPolish\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float warmth    [[ name: \"Warmth\",    min: 0.0,    max: 10.0,   init: 2.4,    unit: \"dB\" ]];\n    input event float tremRate  [[ name: \"Trem Rate\", min: 0.5,    max: 7.0,    init: 2.2,    unit: \"Hz\" ]];\n    input event float tremDepth [[ name: \"Tremolo\",   min: 0.0,    max: 100.0,  init: 20.0,   unit: \"%\" ]];\n    input event float flutter   [[ name: \"Flutter\",   min: 0.0,    max: 100.0,  init: 10.0,   unit: \"%\" ]];\n    input event float width     [[ name: \"Width\",     min: 0.0,    max: 100.0,  init: 62.0,   unit: \"%\" ]];\n    input event float tone      [[ name: \"Tone\",      min: 1400.0, max: 12000.0,init: 4400.0, unit: \"Hz\" ]];\n\n    float driveLin = 1.32f;\n    float tRate = 2.2f;\n    float tDepth = 0.20f;\n    float flutAmt = 0.10f;\n    float stereoW = 0.62f;\n    float toneHz = 4400.0f;\n\n    float<2>[8192] tapeBuf;\n    wrap<8192> wp;\n    float tremPh = 0.0f;\n    float wowPh = 0.0f;\n    float<2> lpState = 0.0f;\n    float<2> hpState = 0.0f;\n\n    event warmth (float v)    { driveLin = std::levels::dBtoGain (v); }\n    event tremRate (float v)  { tRate = v; }\n    event tremDepth (float v) { tDepth = v * 0.01f; }\n    event flutter (float v)   { flutAmt = v * 0.01f; }\n    event width (float v)     { stereoW = v * 0.01f; }\n    event tone (float v)      { toneHz = v; }\n\n    float<2> readDelay (float d)\n    {\n        let c = clamp (d, 2.0f, 8000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = tapeBuf[wrap<8192> (int (wp) - i0)];\n        let b = tapeBuf[wrap<8192> (int (wp) - i0 - 1)];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let hpA = clamp (1.0f - exp (-6.2831853f * 115.0f / fs), 0.001f, 0.25f);\n            hpState += (in - hpState) * hpA;\n            let cleanIn = in - hpState;\n\n            tapeBuf[wp] = cleanIn;\n            wowPh += 6.2831853f * 0.45f / fs;\n            if (wowPh > 6.2831853f) wowPh -= 6.2831853f;\n            let modL = 3.2f + flutAmt * 0.42f * sin (wowPh);\n            let modR = 3.3f + flutAmt * 0.42f * cos (wowPh);\n            let taped = cleanIn * 0.62f + float<2> (readDelay (modL * 0.001f * fs)[0], readDelay (modR * 0.001f * fs)[1]) * 0.38f;\n\n            let warm = (tanh (taped * driveLin + 0.04f) - tanh (float<2> (0.04f))) / max (1.0f, driveLin * 0.78f);\n            let alpha = clamp (1.0f - exp (-6.2831853f * min (toneHz, fs * 0.40f) / fs), 0.005f, 0.96f);\n            lpState += (warm - lpState) * alpha;\n\n            tremPh += 6.2831853f * tRate / fs;\n            if (tremPh > 6.2831853f) tremPh -= 6.2831853f;\n            let tremed = float<2> (lpState[0] * (1.0f - tDepth * (0.5f - 0.5f * sin (tremPh))),\n                                   lpState[1] * (1.0f - tDepth * (0.5f + 0.5f * sin (tremPh))));\n\n            let mid = 0.5f * (tremed[0] + tremed[1]);\n            let side = 0.5f * (tremed[0] - tremed[1]) * (0.65f + stereoW * 0.75f);\n            wp++;\n            out <- float<2> (mid + side, mid - side) * 0.96f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Velvet EP-5 Neo-Soul Polish",
+    "subtitle": "Warm dark-velvet Lounge Lizard EP-5 tone & subtle suitcase motion",
+    "theme": "butter",
+    "visualizer": "stereo",
+    "xy_pads": [
+      {
+        "label": "Warmth x Tone",
+        "x": "warmth",
+        "y": "tone",
+        "group": "Tone"
+      },
+      {
+        "label": "Tremolo x Width",
+        "x": "tremDepth",
+        "y": "width",
+        "group": "Space"
+      }
+    ],
+    "groups": {
+      "warmth": "Tone",
+      "tone": "Tone",
+      "tremRate": "Motion",
+      "tremDepth": "Motion",
+      "flutter": "Motion",
+      "width": "Space"
+    }
+  },
+  "mix": 0.72,
+  "param_values": {
+    "warmth": 2.4,
+    "tremRate": 2.2,
+    "tremDepth": 20.0,
+    "flutter": 10.0,
+    "width": 62.0,
+    "tone": 4400.0
+  }
+}

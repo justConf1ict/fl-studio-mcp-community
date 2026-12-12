@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fl-studio-agent-mcp"
+version = "0.1.0"
+description = "Verified FL Studio controls, editable arrangement workflows and audio measurements over MCP"
+readme = "README.md"
+license = {file = "LICENSE"}
+requires-python = ">=3.11"
+dependencies = [
+  "mcp>=1.18,<2", "pydantic>=2.7,<3", "numpy>=1.24,<3", "scipy>=1.11,<2",
+  "soundfile>=0.12,<1", "pyloudnorm>=0.1.1,<0.3", "matplotlib>=3.7,<4",
+  "mido>=1.3,<2",
+]
+
+[project.optional-dependencies]
+live = ["python-rtmidi>=1.5.8,<2", "pywinauto>=0.6.8,<1; sys_platform == 'win32'"]
+vst = ["pedalboard>=0.9.22,<1"]
+test = ["pytest>=8,<10", "pyflp==2.2.1"]
+
+[project.scripts]
+fl-agent = "fl_agent.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+cache_dir = ".cache/pytest"
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["live: requires an explicitly configured FL Studio session"]

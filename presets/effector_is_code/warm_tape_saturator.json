@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Warm Tape Saturator",
+  "slug": "warm_tape_saturator",
+  "description": "Asymmetric tape warmth with low-end mono tightening and gentle high roll-off",
+  "cmajor_code": "processor WarmTapeSaturator\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float drive    [[ name: \"Drive\",    min: 0.0,   max: 24.0,    init: 8.0,    unit: \"dB\" ]];\n    input event float tone     [[ name: \"Tone\",     min: 600.0, max: 18000.0, init: 9500.0, unit: \"Hz\" ]];\n    input event float bias     [[ name: \"Warmth\",   min: 0.0,   max: 100.0,   init: 35.0,   unit: \"%\" ]];\n    input event float lowMono  [[ name: \"Low Mono\", min: 0.0,   max: 1.0,     init: 1.0,    boolean: true ]];\n    input event float outGain  [[ name: \"Output\",   min: -12.0, max: 12.0,    init: -1.5,   unit: \"dB\" ]];\n\n    float driveLin = 2.51f;\n    float cutoffHz = 9500.0f;\n    float biasAmt = 0.07f;\n    bool monoLow = true;\n    float outLin = 0.84f;\n    float<2> lpState = 0.0f;\n    float<2> subState = 0.0f;\n\n    event drive (float v)   { driveLin = std::levels::dBtoGain (v); }\n    event tone (float v)    { cutoffHz = v; }\n    event bias (float v)    { biasAmt = v * 0.002f; }\n    event lowMono (float v) { monoLow = (v >= 0.5f); }\n    event outGain (float v) { outLin = std::levels::dBtoGain (v); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let driven = in * driveLin + float<2> (biasAmt);\n            let shaped = tanh (driven) - tanh (biasAmt);\n\n            let alpha = clamp (1.0f - exp (-6.2831853f * min (cutoffHz, fs * 0.45f) / fs), 0.002f, 0.99f);\n            lpState += (shaped - lpState) * alpha;\n\n            let subAlpha = clamp (1.0f - exp (-6.2831853f * 110.0f / fs), 0.0005f, 0.2f);\n            subState += (lpState - subState) * subAlpha;\n            let highs = lpState - subState;\n            let monoSub = float<2> ((subState[0] + subState[1]) * 0.5f);\n            let finalSig = monoLow ? (monoSub + highs) : lpState;\n\n            out <- finalSig * outLin;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Warm Tape Saturator",
+    "subtitle": "Asymmetric tape color + 110 Hz mono anchor",
+    "theme": "peach",
+    "visualizer": "waveform",
+    "xy_pads": [
+      { "label": "Drive × Tone", "x": "drive", "y": "tone", "group": "Tape" }
+    ],
+    "groups": {
+      "drive": "Tape",
+      "tone": "Tape",
+      "bias": "Color",
+      "lowMono": "Color",
+      "outGain": "Output"
+    }
+  },
+  "mix": 0.9,
+  "param_values": {
+    "drive": 8.0,
+    "tone": 9500.0,
+    "bias": 35.0,
+    "lowMono": 1.0,
+    "outGain": -1.5
+  }
+}

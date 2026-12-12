@@ -1,0 +1,41 @@
+name: Repository checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: effector_is_code/ui/package-lock.json
+      - name: Install Python test dependencies
+        run: python -m pip install -e '.[test,vst]'
+      - name: Check the offline MCP connection
+        run: fl-agent diagnose --offline
+      - name: Install locked UI dependencies
+        working-directory: effector_is_code/ui
+        run: npm ci
+      - name: Build and test the plugin
+        shell: pwsh
+        run: ./scripts/Build-EffectorIsCode.ps1
+      - name: Run Python and built VST3 checks
+        shell: pwsh
+        run: |
+          $bundle = 'effector_is_code/build/EffectorIsCode_artefacts/Release/VST3/EffectorIsCode.vst3'
+          $env:EFFECTOR_VST3_BINARY = (Resolve-Path -ErrorAction Stop "$bundle/Contents/x86_64-win/EffectorIsCode.vst3").Path
+          python -m pytest -q

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "fl-agent": {
+      "command": "C:\\path\\to\\fl-studio-mcp-community\\.venv\\Scripts\\python.exe",
+      "args": ["-m", "fl_agent.cli", "serve"],
+      "env": {"FL_AGENT_WORKSPACE": "C:\\path\\to\\fl-studio-mcp-community"}
+    }
+  }
+}

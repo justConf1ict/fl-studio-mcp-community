@@ -1,0 +1,8 @@
+[mcp_servers.fl-agent]
+command = 'C:\path\to\fl-studio-mcp-community\.venv\Scripts\python.exe'
+args = ["-m", "fl_agent.cli", "serve"]
+startup_timeout_sec = 30
+tool_timeout_sec = 360
+
+[mcp_servers.fl-agent.env]
+FL_AGENT_WORKSPACE = 'C:\path\to\fl-studio-mcp-community'

@@ -1,0 +1,134 @@
+# FL Studio Piano roll script. This file is installed into Settings/Piano roll scripts.
+import hashlib
+import json
+import os
+import time
+from pathlib import Path
+
+import flpianoroll as fl
+
+
+FIELDS = ("pan","release","color","group","fcut","fres","pitchofs","slide","porta","muted","selected","repeats")
+CORE = {"pitch":"number","start":"time","duration":"length","velocity":"velocity"}
+
+
+def snapshot():
+    rows = []
+    for i in range(fl.score.noteCount):
+        n = fl.score.getNote(i)
+        row = {k:getattr(n,v) for k,v in CORE.items()}
+        row.update({k:getattr(n,k) for k in FIELDS if hasattr(n,k)})
+        rows.append(row)
+    rows.sort(key=lambda r: (r["start"],r["pitch"],json.dumps(r,sort_keys=True)))
+    encoded = json.dumps([fl.score.PPQ,fl.score.tsnum,fl.score.tsden,rows],sort_keys=True).encode("utf-8")
+    return rows,hashlib.sha256(encoded).hexdigest()
+
+
+def build_notes(rows):
+    notes = []
+    for row in rows:
+        n = fl.Note()
+        for field,value in row.items():
+            key = CORE.get(field,field)
+            if field not in CORE and field not in FIELDS:
+                raise ValueError("Unknown note field "+field)
+            if not hasattr(n,key):
+                raise ValueError("Unsupported host note field "+key)
+            setattr(n,key,value)
+        notes.append(n)
+    return notes
+
+
+def put(notes):
+    fl.score.clearNotes(True)
+    for note in notes:
+        fl.score.addNote(note)
+
+
+def matches(actual,requested):
+    # Some FL builds quantize normalized note properties to 7 bits. Match a multiset
+    # within a pitch/start bucket so unison notes may differ in duration and velocity.
+    groups = {}
+    for row in actual:
+        groups.setdefault((row["pitch"],row["start"],row["duration"]),[]).append(row)
+    if len(actual) != len(requested):
+        return False
+    for expected in requested:
+        bucket = groups.get((expected["pitch"],expected["start"],expected["duration"]),[])
+        for i,row in enumerate(bucket):
+            if all(abs(value-row[key]) <= (1/127+1e-6 if type(value)==float else 0)
+                   for key,value in expected.items()):
+                bucket.pop(i)
+                break
+        else:
+            return False
+    return True
+
+
+def run():
+    root = os.environ.get("FL_AGENT_PIANO_DIR")
+    if not root:
+        root = Path(__file__).with_name("piano-mailbox.txt").read_text(encoding="utf-8-sig").strip()
+    folder = Path(root)
+    if not folder.is_absolute():
+        raise ValueError("Configure an absolute piano mailbox path")
+    jobs = []
+    for path in sorted(folder.glob("*.request.json")):
+        rid = path.name[:-13]
+        if (folder/(rid+".result.json")).exists() or (folder/(rid+".started")).exists():
+            continue
+        job = json.loads(path.read_text(encoding="utf-8"))
+        if job["request_id"] != rid:
+            raise ValueError("Mismatched request ID")
+        jobs.append(job)
+    if not jobs:
+        fl.Utils.ShowMessage("No pending MCP score request.")
+        return
+    form = fl.ScriptDialog("Agent Score","Verify the named project, pattern and channel in the open Piano Roll. Replace discards the previous notes in this score. Cancel if the target differs.")
+    labels = [j["action"]+" | "+j["target"]+" | "+j["request_id"][:8] for j in jobs]
+    form.addInputCombo("Request",labels,0)
+    if not form.execute():
+        return
+    job = jobs[int(form.getInputValue("Request"))]
+    rid = job["request_id"]
+    with (folder/(rid+".started")).open("x") as out:
+        out.write(str(time.time()))
+    receipt = dict(request_id=rid, target_confirmed_by_operator=job["target"], ppq=fl.score.PPQ,
+                   numerator=fl.score.tsnum, denominator=fl.score.tsden, action=job["action"])
+    try:
+        before,digest = snapshot()
+        if fl.score.PPQ != job["ppq"]:
+            raise ValueError("Wrong PPQ. Read the project timing and rescale first.")
+        if job["action"] == "replace":
+            if job["expected_hash"] != digest:
+                raise ValueError("Active score changed since the preceding read.")
+            new_notes = build_notes(job["notes"])
+            original = [fl.score.getNote(i).clone() for i in range(fl.score.noteCount)]
+            try:
+                put(new_notes)
+                after,digest = snapshot()
+                if not matches(after,job["notes"]):
+                    raise ValueError("Host score differs from requested notes")
+            except Exception:
+                put(original)
+                receipt["rollback_verified"] = snapshot()[1] == job["expected_hash"]
+                raise
+        elif job["action"] == "read":
+            after = before
+        else:
+            raise ValueError("Unknown score action")
+        receipt.update(status="host_readback",notes=after,score_hash=digest)
+    except Exception as exc:
+        receipt.update(status="failed",error=str(exc))
+    receipt["observed_at_unix"] = time.time()
+    tmp = folder/(rid+".result.tmp")
+    tmp.write_text(json.dumps(receipt),encoding="utf-8")
+    os.replace(tmp,folder/(rid+".result.json"))
+    if receipt["status"] == "failed":
+        fl.Utils.ShowMessage(receipt["error"])
+
+
+try:
+    run()
+except Exception as exc:
+    fl.Utils.ShowMessage(str(exc))

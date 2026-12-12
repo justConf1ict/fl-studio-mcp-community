@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "Neo-Soul Vocal Strip",
+  "slug": "neo_soul_vocal_strip",
+  "description": "Warm Neo-Soul lead vocal strip: 98Hz HPF, smooth opto compression, 2.4-5.2kHz de-harsh, silky air sheen with subtle high-band width, and gentle tube warmth.",
+  "cmajor_code": "\nprocessor NeoSoulVocalStrip\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float compAmt  [[ name: \"Opto Comp\", min: 0.0, max: 1.0, init: 0.45 ]];\n    input event float warmth   [[ name: \"Tube Warm\", min: 0.0, max: 1.0, init: 0.0 ]];\n    input event float airSheen [[ name: \"Air Sheen\", min: 0.0, max: 1.0, init: 0.40 ]];\n    input event float deHarsh  [[ name: \"De-Harsh\",  min: 0.0, max: 1.0, init: 0.35 ]];\n    input event float outGain  [[ name: \"Out Gain\",  min: 0.5, max: 2.0, init: 1.05 ]];\n\n    float pComp = 0.45f;\n    float pWarm = 0.0f;\n    float pAir  = 0.40f;\n    float pDeH  = 0.35f;\n    float pGain = 1.05f;\n\n    event compAmt (float v)  { pComp = v; }\n    event warmth  (float v)  { pWarm = v; }\n    event airSheen (float v) { pAir  = v; }\n    event deHarsh (float v)  { pDeH  = v; }\n    event outGain (float v)  { pGain = v; }\n\n    // 100 Hz 1-pole HPF state (removes sub mud)\n    float<2> hpState = 0.0f;\n    // 5.2 kHz LPF state for de-harsh / air split\n    float<2> lpAir = 0.0f;\n    // 3.2 kHz band-split states for gentle de-harsh\n    float<2> lpMidLo = 0.0f;\n    float<2> lpMidHi = 0.0f;\n    // Opto envelope follower\n    float env = 0.0f;\n    // Micro stereo air shimmer (short symmetric decorrelation on >4kHz air ONLY)\n    float[256] airBufL;\n    float[256] airBufR;\n    int wp = 0;\n\n    float tanhFast (float x)\n    {\n        float c = clamp (x, -3.0f, 3.0f);\n        float c2 = c * c;\n        return c * (27.0f + c2) / (27.0f + 9.0f * c2);\n    }\n\n    void main()\n    {\n        float sr = float (processor.frequency);\n        float hpAlpha  = clamp (6.2831853f * 98.0f   / sr, 0.001f, 0.25f);\n        float airAlpha = clamp (6.2831853f * 4800.0f / sr, 0.05f,  0.85f);\n        float mLoAlpha = clamp (6.2831853f * 2400.0f / sr, 0.02f,  0.65f);\n        float mHiAlpha = clamp (6.2831853f * 5200.0f / sr, 0.05f,  0.85f);\n        float attC     = exp (-1.0f / (0.010f * sr));\n        float relC     = exp (-1.0f / (0.095f * sr));\n\n        loop\n        {\n            float<2> x = in;\n\n            // 1. Clean 98 Hz HPF\n            hpState += hpAlpha * (x - hpState);\n            float<2> y = x - hpState;\n\n            // 2. Smooth Opto-style vocal compressor\n            float det = max (abs (y[0]), abs (y[1]));\n            if (det > env)\n                env = attC * env + (1.0f - attC) * det;\n            else\n                env = relC * env + (1.0f - relC) * det;\n\n            float thresh = 0.14f - pComp * 0.08f; // 0.14 down to 0.06\n            float gr = 1.0f;\n            if (env > thresh)\n            {\n                float ratio = 1.0f + pComp * 2.8f; // up to ~3.8:1\n                float over = env / max (thresh, 1e-4f);\n                gr = pow (over, (1.0f / ratio) - 1.0f);\n            }\n            float makeup = 1.0f + pComp * 0.65f;\n            y *= gr * makeup;\n\n            // 3. Gentle 2.4k-5.2k de-harshing + silky >4.8k air sheen\n            lpMidLo += mLoAlpha * (y - lpMidLo);\n            lpMidHi += mHiAlpha * (y - lpMidHi);\n            float<2> harshBand = lpMidHi - lpMidLo;\n            y -= harshBand * (pDeH * 0.28f);\n\n            lpAir += airAlpha * (y - lpAir);\n            float<2> airBand = y - lpAir;\n\n            // Subtle symmetric stereo shimmer on >4.8kHz air only (keeps core vocal dead-center!)\n            airBufL[wp] = airBand[0];\n            airBufR[wp] = airBand[1];\n            int rL = (wp - 83) & 255;\n            int rR = (wp - 117) & 255;\n            float<2> airWide = float<2> (airBufL[rL], airBufR[rR]);\n            wp = (wp + 1) & 255;\n\n            y += airBand * (pAir * 0.35f) + airWide * (pAir * 0.14f);\n\n            // 4. At zero warmth, leave the signal linear through this stage.\n            float drv = 1.0f + pWarm * 1.15f;\n            y[0] += pWarm * (tanhFast (y[0] * drv) / drv - y[0]);\n            y[1] += pWarm * (tanhFast (y[1] * drv) / drv - y[1]);\n\n            // 5. Output gain and peak clamp\n            y *= pGain;\n            y[0] = clamp (y[0], -0.96f, 0.96f);\n            y[1] = clamp (y[1], -0.96f, 0.96f);\n\n            out <- y;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Neo-Soul Vocal Strip",
+    "subtitle": "Opto compression, de-harsh and optional tube colour",
+    "theme": "lavender",
+    "visualizer": "dynamics",
+    "groups": {
+      "compAmt": "Dynamics",
+      "deHarsh": "Dynamics",
+      "airSheen": "Tone",
+      "warmth": "Tone",
+      "outGain": "Output"
+    },
+    "xy_pads": []
+  },
+  "param_values": {
+    "compAmt": 0.5,
+    "warmth": 0.0,
+    "airSheen": 0.42,
+    "deHarsh": 0.34,
+    "outGain": 1.05
+  },
+  "mix": 1.0
+}

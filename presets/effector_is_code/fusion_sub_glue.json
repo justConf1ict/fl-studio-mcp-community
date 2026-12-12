@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Fusion Mono Sub-Glue",
+  "slug": "fusion_sub_glue",
+  "description": "Deep mono-locked jazz fusion bass shaper with envelope-following Moog filter bloom and warm sub fundamental",
+  "cmajor_code": "processor FusionMonoSubGlue\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float cutoff    [[ name: \"Cutoff\",     min: 140.0, max: 1800.0, init: 340.0, unit: \"Hz\" ]];\n    input event float envBloom  [[ name: \"Env Bloom\",  min: 0.0,   max: 100.0,  init: 48.0,  unit: \"%\" ]];\n    input event float subWeight [[ name: \"Sub Weight\", min: -3.0,  max: 9.0,    init: 3.5,   unit: \"dB\" ]];\n    input event float drive     [[ name: \"Warmth\",     min: 0.0,   max: 15.0,   init: 5.5,   unit: \"dB\" ]];\n    input event float tightness [[ name: \"Tightness\",  min: 0.0,   max: 100.0,  init: 65.0,  unit: \"%\" ]];\n\n    float baseCut = 340.0f;\n    float bloomAmt = 0.48f;\n    float subLin = 1.50f;\n    float drvLin = 1.88f;\n    float tightAmt = 0.65f;\n\n    float env = 0.0f;\n    float lp1 = 0.0f;\n    float lp2 = 0.0f;\n    float subLp = 0.0f;\n    float hpDc = 0.0f;\n\n    event cutoff (float v)    { baseCut = v; }\n    event envBloom (float v)  { bloomAmt = v * 0.01f; }\n    event subWeight (float v) { subLin = std::levels::dBtoGain (v); }\n    event drive (float v)     { drvLin = std::levels::dBtoGain (v); }\n    event tightness (float v) { tightAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            // Lock bass strictly mono like The Lemon Tree (-79 dB side!)\n            let mono = 0.5f * (in[0] + in[1]);\n            let aMag = abs (mono);\n            let atk = 1.0f - exp (-1.0f / (0.008f * fs));\n            let rel = 1.0f - exp (-1.0f / ((0.18f - 0.10f * tightAmt) * fs));\n            env += (aMag - env) * (aMag > env ? atk : rel);\n\n            // Warm Moog saturator (even harmonic 2nd-order body in 80-220 Hz!) + sub anchor\n            let sat = (tanh (mono * drvLin + 0.14f) - tanh (0.14f)) / max (1.0f, drvLin * 0.54f);\n            let subA = clamp (1.0f - exp (-6.2831853f * 150.0f / fs), 0.001f, 0.5f);\n            subLp += (mono - subLp) * subA;\n            let body = sat * 1.18f + subLp * (subLin - 1.0f) * 0.52f;\n\n            // 2-pole envelope-following lowpass (opens cleanly on plucked/fingered fusion attack)\n            let dynHz = clamp (baseCut + env * bloomAmt * 1900.0f, 90.0f, min (3600.0f, fs * 0.35f));\n            let fA = clamp (1.0f - exp (-6.2831853f * dynHz / fs), 0.002f, 0.92f);\n            lp1 += (body - lp1) * fA;\n            lp2 += (lp1 - lp2) * fA;\n\n            // Gentle sub-28Hz rumble cleanup\n            let hpA = clamp (1.0f - exp (-6.2831853f * 28.0f / fs), 0.0005f, 0.1f);\n            hpDc += (lp2 - hpDc) * hpA;\n            let clean = tanh ((lp2 - hpDc) * 1.15f) * 0.90f;\n\n            out <- float<2> (clean, clean);\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Fusion Mono Sub-Glue",
+    "subtitle": "Mono sub anchor + dynamic Moog envelope bloom",
+    "theme": "peach",
+    "visualizer": "spectrum",
+    "xy_pads": [
+      {
+        "label": "Cutoff x Bloom",
+        "x": "cutoff",
+        "y": "envBloom",
+        "group": "Filter"
+      }
+    ],
+    "groups": {
+      "cutoff": "Filter",
+      "envBloom": "Filter",
+      "subWeight": "Low End",
+      "drive": "Low End",
+      "tightness": "Dynamics"
+    }
+  },
+  "mix": 0.96,
+  "param_values": {
+    "cutoff": 560.0,
+    "envBloom": 64.0,
+    "subWeight": 4.2,
+    "drive": 7.5,
+    "tightness": 68.0
+  }
+}

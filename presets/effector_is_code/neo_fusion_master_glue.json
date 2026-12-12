@@ -1,0 +1,38 @@
+{
+  "version": 1,
+  "name": "Fusion Analog Bus Glue",
+  "slug": "neo_fusion_master_glue",
+  "description": "Gentle stereo bus compression with a mono low end and a light low-mid cut. Start at 65% wet, then match bypass loudness on your mix.",
+  "cmajor_code": "processor FusionAnalogBusGlue\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float glueDrive [[ name: \"Bus Glue\",  min: 0.0,  max: 12.0,  init: 2.8, unit: \"dB\" ]];\n    input event float lowBody   [[ name: \"Low Body\",  min: -4.0, max: 6.0,   init: 1.0, unit: \"dB\" ]];\n    input event float midClear  [[ name: \"Mid Clear\", min: 0.0,  max: 6.0,   init: 1.2, unit: \"dB\" ]];\n    input event float airSheen  [[ name: \"Air Sheen\", min: -3.0, max: 6.0,   init: 0.8, unit: \"dB\" ]];\n    input event float width     [[ name: \"Width\",     min: 40.0, max: 120.0, init: 104.0, unit: \"%\" ]];\n    input event float outputDb  [[ name: \"Makeup\",    min: -6.0, max: 9.0,   init: -0.5, unit: \"dB\" ]];\n\n    float drvLin = 1.38038426f;\n    float lowLin = 1.12201845f;\n    float midScoop = 0.12903641f;\n    float airLin = 1.09647820f;\n    float widthScale = 1.04000000f;\n    float outLin = 0.94406088f;\n\n    float<2> subLp = 0.0f;\n    float<2> lowLp = 0.0f;\n    float<2> midLp = 0.0f;\n    float<2> hiLp = 0.0f;\n    float env = 0.0f;\n\n    event glueDrive (float v) { drvLin = std::levels::dBtoGain (v); }\n    event lowBody (float v)   { lowLin = std::levels::dBtoGain (v); }\n    event midClear (float v)  { midScoop = 1.0f - std::levels::dBtoGain (-v); }\n    event airSheen (float v)  { airLin = std::levels::dBtoGain (v); }\n    event width (float v)     { widthScale = v * 0.01f; }\n    event outputDb (float v)  { outLin = std::levels::dBtoGain (v); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n\n            let aSub = clamp (1.0f - exp (-6.2831853f * 120.0f / fs), 0.001f, 0.4f);\n            let aLow = clamp (1.0f - exp (-6.2831853f * 280.0f / fs), 0.002f, 0.5f);\n            let aMid = clamp (1.0f - exp (-6.2831853f * 1200.0f / fs), 0.005f, 0.8f);\n            let aHi  = clamp (1.0f - exp (-6.2831853f * 4200.0f / fs), 0.01f, 0.9f);\n\n            subLp += (in - subLp) * aSub;\n            lowLp += (in - lowLp) * aLow;\n            midLp += (in - midLp) * aMid;\n            hiLp  += (in - hiLp)  * aHi;\n\n            let subMono = 0.5f * (subLp[0] + subLp[1]);\n            let subBand = float<2> (subMono, subMono);\n            let lowBand = (lowLp - subLp) * lowLin;\n            let lowMidBand = (midLp - lowLp) * (1.0f - midScoop);\n            let presBand = (hiLp - midLp) * (1.0f + (airLin - 1.0f) * 0.85f);\n            let airBand = (in - hiLp) * airLin;\n\n            let eqd = subBand + lowBand + lowMidBand + presBand + airBand;\n\n            let mid = 0.5f * (eqd[0] + eqd[1]);\n            let side = 0.5f * (eqd[0] - eqd[1]) * widthScale;\n            let imaged = float<2> (mid + side, mid - side);\n\n            // Linked attack and release preserve the stereo image.\n            let mag = max (abs (imaged[0]), abs (imaged[1])) * drvLin;\n            let atk = 1.0f - exp (-1.0f / (0.015f * fs));\n            let rel = 1.0f - exp (-1.0f / (0.125f * fs));\n            env += (mag - env) * (mag > env ? atk : rel);\n            let thresh = 0.16f;\n            let over = max (0.0f, env - thresh);\n            let gr = 1.0f / (1.0f + over * 2.5f);\n\n            let glued = imaged * drvLin * gr * (outLin / max (1.0f, drvLin * 0.65f));\n            out <- tanh (glued * 1.04f) * 0.91f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Fusion Analog Bus Glue",
+    "subtitle": "Mono bass, subtle tonal balance and parallel compression",
+    "theme": "sky",
+    "visualizer": "spectrum",
+    "xy_pads": [
+      {
+        "label": "Low Body x Glue",
+        "x": "lowBody",
+        "y": "glueDrive",
+        "group": "Sculpt"
+      }
+    ],
+    "groups": {
+      "lowBody": "Sculpt",
+      "midClear": "Sculpt",
+      "airSheen": "Sculpt",
+      "glueDrive": "Glue",
+      "width": "Space",
+      "outputDb": "Glue"
+    }
+  },
+  "mix": 0.65,
+  "param_values": {
+    "glueDrive": 2.8,
+    "lowBody": 1.0,
+    "midClear": 1.2,
+    "airSheen": 0.8,
+    "width": 104.0,
+    "outputDb": -0.5
+  }
+}

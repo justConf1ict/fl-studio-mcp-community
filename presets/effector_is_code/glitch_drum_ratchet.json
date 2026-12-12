@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Chris-Dave Chaotic Glitch Ratchet",
+  "slug": "glitch_drum_ratchet",
+  "description": "Wild 84 BPM multi-rate IDM drum glitcher: 32nd/64th/triplet ratchets, reverse-grain snaps, sample-hold crush, and hard stereo flicks (automated wet)",
+  "cmajor_code": "processor ChrisDaveChaoticGlitchRatchet\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float ratchetMix  [[ name: \"Chaos Mix\", min: 0.0,  max: 100.0, init: 78.0, unit: \"%\" ]];\n    input event float sliceMs     [[ name: \"Slice\",     min: 22.0, max: 180.0, init: 89.3, unit: \"ms\" ]];\n    input event float crispBits   [[ name: \"Bit Grit\",  min: 0.0,  max: 100.0, init: 48.0, unit: \"%\" ]];\n    input event float punch       [[ name: \"Snap\",      min: 0.0,  max: 9.0,   init: 4.2,  unit: \"dB\" ]];\n    input event float stereoFlick [[ name: \"Flick\",     min: 0.0,  max: 100.0, init: 90.0, unit: \"%\" ]];\n\n    float rMix = 0.78f;\n    float sMs = 89.3f;\n    float gritAmt = 0.48f;\n    float punchLin = 1.62f;\n    float flickAmt = 0.90f;\n\n    float<2>[32768] capBuf;\n    wrap<32768> wp;\n    int sliceCounter = 0;\n    int burstPhase = 0;\n    int freezeStart = 0;\n    float fastEnv = 0.0f;\n    float slowEnv = 0.0f;\n    float<2> holdSamp = 0.0f;\n    int holdCount = 0;\n    float<2> hiLp = 0.0f;\n    float<2> subLp = 0.0f;\n\n    event ratchetMix (float v)  { rMix = v * 0.01f; }\n    event sliceMs (float v)     { sMs = v; }\n    event crispBits (float v)   { gritAmt = v * 0.01f; }\n    event punch (float v)       { punchLin = std::levels::dBtoGain (v); }\n    event stereoFlick (float v) { flickAmt = v * 0.01f; }\n\n    float edgeWindow (int position, int length, float fadeSamples)\n    {\n        let edge = min (position, length - 1 - position);\n        let fade = clamp (float (edge) / fadeSamples, 0.0f, 1.0f);\n        return 0.5f - 0.5f * cos (3.14159265f * fade);\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let sliceSamps = max (256, min (12000, int (sMs * 0.001f * fs)));\n\n            // Sub punch (<130Hz) passes clean while mids/highs go completely wild!\n            let subA = clamp (1.0f - exp (-6.2831853f * 130.0f / fs), 0.001f, 0.4f);\n            subLp += (in - subLp) * subA;\n            let topIn = in - subLp;\n\n            let mag = 0.5f * (abs (in[0]) + abs (in[1]));\n            fastEnv += (mag - fastEnv) * (1.0f - exp (-1.0f / (0.003f * fs)));\n            slowEnv += (mag - slowEnv) * (1.0f - exp (-1.0f / (0.040f * fs)));\n            let transBoost = 1.0f + clamp ((fastEnv - slowEnv) * 4.8f, 0.0f, 1.3f) * (punchLin - 1.0f);\n            let snapped = subLp + topIn * transBoost;\n\n            capBuf[wp] = topIn;\n            if (sliceCounter == 0)\n                freezeStart = int (wp) - sliceSamps;\n\n            let pos = sliceCounter;\n            let frac = float (pos) / float (sliceSamps);\n            let win = 0.5f - 0.5f * cos (6.2831853f * frac);\n\n            // 16-step chaotic IDM pattern:\n            // phase 3, 11 = reverse slice; phase 7, 15 = blazing 64th triple/quad stutter;\n            // phase 5, 13 = triplet micro-repeat; phase 9 = dropout glitch stutter!\n            let sub2 = max (128, sliceSamps / 2);\n            let sub3 = max (96, sliceSamps / 3);\n            let sub4 = max (64, sliceSamps / 4);\n\n            let repeating = burstPhase == 5 || burstPhase == 7 || burstPhase == 13 || burstPhase == 15;\n            let tapLength = burstPhase == 7 ? sub2 : (burstPhase == 15 ? sub4 : sub3);\n            let tapPos = repeating ? pos % tapLength : pos;\n            let readIdx = (burstPhase == 3 || burstPhase == 11) ? (freezeStart + sliceSamps - 1 - pos)\n                        : (freezeStart + tapPos);\n            let fadeSamples = max (1.0f, fs * 0.001f);\n            let tapWindow = repeating ? edgeWindow (tapPos, tapLength, fadeSamples) : 1.0f;\n\n            let activeGate = (burstPhase == 7 || burstPhase == 15) ? 1.15f\n                           : ((burstPhase == 3 || burstPhase == 5 || burstPhase == 11 || burstPhase == 13) ? 0.92f\n                           : ((burstPhase == 9) ? 0.0f : 0.25f));\n\n            let rawTap = capBuf[wrap<32768> (readIdx)] * win * tapWindow;\n\n            // Sample-hold lo-fi digital crunch on glitch slices\n            holdCount++;\n            let holdStep = (burstPhase == 15) ? 6 : 4;\n            if (holdCount >= holdStep)\n            {\n                holdCount = 0;\n                holdSamp = rawTap;\n            }\n            let gritted = rawTap * (1.0f - gritAmt * 0.65f) + holdSamp * (gritAmt * 0.65f);\n\n            // Hard stereo ping-pong flicking across chaotic slices\n            let sideSign = ((burstPhase % 2 == 0) ? 1.0f : -1.0f) * ((burstPhase % 3 == 0) ? -1.0f : 1.0f);\n            let pL = 0.55f + 0.45f * flickAmt * sideSign;\n            let pR = 0.55f - 0.45f * flickAmt * sideSign;\n            let flicked = float<2> (gritted[1] * pL, gritted[0] * pR) * activeGate;\n\n            // On intense burst phases (7, 11, 15), partially replace dry top with chaotic stutter!\n            let duckWindow = edgeWindow (pos, sliceSamps, fadeSamples);\n            let dryDuck = (burstPhase == 7 || burstPhase == 15) ? (1.0f - 0.55f * rMix * duckWindow) : 1.0f;\n            let combined = subLp + topIn * transBoost * dryDuck + flicked * (rMix * 1.18f);\n\n            let airA = clamp (1.0f - exp (-6.2831853f * 2800.0f / fs), 0.01f, 0.95f);\n            hiLp += (combined - hiLp) * airA;\n            let finalSig = hiLp + (combined - hiLp) * (1.25f + gritAmt * 0.55f);\n\n            wp++;\n            sliceCounter++;\n            if (sliceCounter >= sliceSamps)\n            {\n                sliceCounter = 0;\n                burstPhase = (burstPhase + 1) % 16;\n            }\n\n            out <- tanh (finalSig * 0.92f);\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Chris-Dave Chaotic Glitch Ratchet",
+    "subtitle": "Variable 32nd/64th/reverse drum stutters + hard stereo chaos",
+    "theme": "rose",
+    "visualizer": "dynamics",
+    "xy_pads": [
+      {
+        "label": "Chaos Ratchet x Slice",
+        "x": "ratchetMix",
+        "y": "sliceMs",
+        "group": "Chaos"
+      }
+    ],
+    "groups": {
+      "ratchetMix": "Chaos",
+      "sliceMs": "Chaos",
+      "stereoFlick": "Chaos",
+      "punch": "Snap",
+      "crispBits": "Snap"
+    }
+  },
+  "mix": 0.92,
+  "param_values": {
+    "ratchetMix": 78.0,
+    "sliceMs": 89.3,
+    "crispBits": 48.0,
+    "punch": 4.2,
+    "stereoFlick": 90.0
+  }
+}

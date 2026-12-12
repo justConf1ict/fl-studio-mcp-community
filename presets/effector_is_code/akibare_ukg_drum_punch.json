@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Akibare UKG Drum Punch",
+  "slug": "akibare_ukg_drum_punch",
+  "description": "High-pass filter, transient emphasis, saturation and stereo width for a garage drum bus.",
+  "cmajor_code": "processor AkibareUkgDrumPunch\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float hpfHz    [[ name: \"HPF Hz\",    min: 20.0,  max: 800.0, init: 32.0,  unit: \"Hz\" ]];\n    input event float punch    [[ name: \"Punch\",     min: 0.0,   max: 100.0, init: 38.0,  unit: \"%\" ]];\n    input event float airDb    [[ name: \"Air Shelf\", min: -3.0,  max: 6.0,   init: 2.2,   unit: \"dB\" ]];\n    input event float drive    [[ name: \"Tape Glue\", min: 0.0,   max: 100.0, init: 18.0,  unit: \"%\" ]];\n    input event float width    [[ name: \"Width\",     min: 0.0,   max: 150.0, init: 100.0, unit: \"%\" ]];\n    input event float outDb    [[ name: \"Output\",    min: -12.0, max: 6.0,   init: 0.0,   unit: \"dB\" ]];\n\n    float pHpf = 32.0f;\n    float pPunch = 0.38f;\n    float pAir = 2.2f;\n    float pDrive = 0.18f;\n    float pWidth = 1.0f;\n    float pOut = 1.0f;\n\n    float<2> hpLp = 0.0f;\n    float<2> airLp = 0.0f;\n    float envFast = 0.0f;\n    float envSlow = 0.0f;\n\n    event hpfHz (float v) { pHpf = v; }\n    event punch (float v) { pPunch = v * 0.01f; }\n    event airDb (float v) { pAir = v; }\n    event drive (float v) { pDrive = v * 0.01f; }\n    event width (float v) { pWidth = v * 0.01f; }\n    event outDb (float v) { pOut = pow (10.0f, v / 20.0f); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let x = in;\n\n            // 1-pole HPF\n            let aHp = clamp (1.0f - exp (-6.2831853f * pHpf / fs), 0.0005f, 0.5f);\n            hpLp += (x - hpLp) * aHp;\n            let xh = x - hpLp;\n\n            // Transient punch detector\n            let monoAbs = 0.5f * (abs (xh[0]) + abs (xh[1]));\n            let aFast = 1.0f - exp (-1.0f / (0.003f * fs));\n            let aSlow = 1.0f - exp (-1.0f / (0.045f * fs));\n            envFast += (monoAbs - envFast) * aFast;\n            envSlow += (monoAbs - envSlow) * aSlow;\n            let trans = max (0.0f, envFast - envSlow);\n            let transGain = 1.0f + clamp (trans * pPunch * 4.5f, 0.0f, 0.75f);\n            var y = xh * transGain;\n\n            // High air shelf (~7.5 kHz)\n            let aAir = clamp (1.0f - exp (-6.2831853f * 7500.0f / fs), 0.01f, 0.9f);\n            airLp += (y - airLp) * aAir;\n            let hi = y - airLp;\n            let airLin = pow (10.0f, pAir / 20.0f) - 1.0f;\n            y = y + hi * airLin;\n\n            // Soft glue drive\n            if (pDrive > 0.01f)\n            {\n                let d = 1.0f + pDrive * 1.4f;\n                y = tanh (y * d) / d;\n            }\n\n            // M/S Width\n            let m = 0.5f * (y[0] + y[1]);\n            let s = 0.5f * (y[0] - y[1]) * pWidth;\n            let res = float<2> (m + s, m - s) * pOut;\n\n            out <- clamp (res, float<2> (-1.5f), float<2> (1.5f));\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare UKG Drum Punch",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "peach",
+    "visualizer": "spectrum",
+    "groups": {
+      "hpfHz": "Punch",
+      "punch": "Punch",
+      "drive": "Punch",
+      "airDb": "Output",
+      "width": "Output",
+      "outDb": "Output"
+    },
+    "xy_pads": []
+  },
+  "mix": 1.0,
+  "param_values": {
+    "hpfHz": 32.0,
+    "punch": 40.0,
+    "airDb": 2.2,
+    "drive": 18.0,
+    "width": 100.0,
+    "outDb": 0.0
+  }
+}

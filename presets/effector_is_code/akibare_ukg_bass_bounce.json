@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Akibare UKG Bass Bounce",
+  "slug": "akibare_ukg_bass_bounce",
+  "description": "Two-step bass ducking at steps 1 and 11 with mono bass below 140 Hz and mild upper-band saturation.",
+  "cmajor_code": "processor AkibareUkgBassBounce\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float bpm      [[ name: \"BPM\",      min: 100.0, max: 180.0, init: 140.0, unit: \"bpm\" ]];\n    input event float duckAmt  [[ name: \"2Step Duck\", min: 0.0, max: 100.0, init: 68.0,  unit: \"%\" ]];\n    input event float duckRel  [[ name: \"Duck Rel\", min: 40.0,  max: 240.0, init: 115.0, unit: \"ms\" ]];\n    input event float fmGrit   [[ name: \"FM Grit\",  min: 0.0,   max: 100.0, init: 15.0,  unit: \"%\" ]];\n    input event float monoSub  [[ name: \"Mono Sub\", min: 0.0,   max: 100.0, init: 100.0, unit: \"%\" ]];\n    input event float outDb    [[ name: \"Output\",   min: -12.0, max: 6.0,   init: 0.0,   unit: \"dB\" ]];\n\n    float pBpm = 140.0f;\n    float pDuck = 0.68f;\n    float pRel = 0.115f;\n    float pGrit = 0.15f;\n    float pMono = 1.0f;\n    float pOut = 1.0f;\n\n    float<2> subLp = 0.0f;\n    float<2> dcLp = 0.0f;\n    int barSample = 0;\n    float duckGain = 1.0f;\n\n    event bpm (float v)     { pBpm = clamp (v, 100.0f, 180.0f); }\n    event duckAmt (float v) { pDuck = v * 0.01f; }\n    event duckRel (float v) { pRel = v * 0.001f; }\n    event fmGrit (float v)  { pGrit = v * 0.01f; }\n    event monoSub (float v) { pMono = v * 0.01f; }\n    event outDb (float v)   { pOut = pow (10.0f, v / 20.0f); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let barN = max (1024, int (fs * (240.0f / pBpm)));\n            let stepN = float (barN) / 16.0f;\n\n            // Distance in seconds from 2-step kick hits (step 0 and step 10)\n            let fPos = float (barSample);\n            let d0 = fPos / fs;\n            let k10 = 10.0f * stepN;\n            let d10 = (fPos >= k10) ? ((fPos - k10) / fs) : ((fPos + float (barN) - k10) / fs);\n            let dMin = min (d0, d10);\n\n            // Smooth exponential duck recovery\n            let env = exp (-dMin / max (0.02f, pRel * 0.45f));\n            // Smooth the gain discontinuity at each kick, including bar wrap.\n            let attack = 1.0f - exp (-1.0f / (0.002f * fs));\n            duckGain += (1.0f - pDuck * env - duckGain) * attack;\n\n            // DC clean (<24 Hz)\n            let aDc = 1.0f - exp (-6.2831853f * 24.0f / fs);\n            dcLp += (in - dcLp) * aDc;\n            var y = in - dcLp;\n\n            // Mono below 140 Hz\n            let aSub = 1.0f - exp (-6.2831853f * 140.0f / fs);\n            subLp += (y - subLp) * aSub;\n            let hi = y - subLp;\n            let subMono = 0.5f * (subLp[0] + subLp[1]);\n            let subOut = subLp * (1.0f - pMono) + float<2> (subMono, subMono) * pMono;\n            y = subOut + hi;\n\n            // Warm harmonic grit on mid-bass only (preserves clean fundamental sub!)\n            if (pGrit > 0.01f)\n            {\n                let d = 1.0f + pGrit * 2.2f;\n                let hiSat = tanh (hi * d) / d;\n                y = subOut + hiSat * (1.0f + pGrit * 0.25f);\n            }\n\n            y = y * duckGain * pOut;\n            barSample++;\n            if (barSample >= barN)\n                barSample = 0;\n\n            out <- clamp (y, float<2> (-1.5f), float<2> (1.5f));\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare UKG Bass Bounce",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "mint",
+    "visualizer": "spectrum",
+    "groups": {
+      "bpm": "Duck",
+      "duckAmt": "Duck",
+      "duckRel": "Duck",
+      "fmGrit": "Tone",
+      "monoSub": "Tone",
+      "outDb": "Tone"
+    },
+    "xy_pads": []
+  },
+  "mix": 1.0,
+  "param_values": {
+    "bpm": 140.0,
+    "duckAmt": 68.0,
+    "duckRel": 115.0,
+    "fmGrit": 18.0,
+    "monoSub": 100.0,
+    "outDb": 0.0
+  }
+}

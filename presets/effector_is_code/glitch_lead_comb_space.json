@@ -1,0 +1,36 @@
+{
+  "version": 1,
+  "name": "Avant-Fusion Comb & Glass Echo",
+  "slug": "glitch_lead_comb_space",
+  "description": "Glassy stereo comb chorus + 84 BPM dotted-16th/eighth ping-pong echo for neo-glitch synth leads and airy vocal chops",
+  "cmajor_code": "processor AvantFusionCombGlassEcho\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float chorusDepth [[ name: \"Glass Chorus\", min: 0.0,    max: 100.0,   init: 58.0,   unit: \"%\" ]];\n    input event float combTone    [[ name: \"Tone\",         min: 1200.0, max: 14000.0, init: 5400.0, unit: \"Hz\" ]];\n    input event float echoMix     [[ name: \"Echo Mix\",     min: 0.0,    max: 100.0,   init: 44.0,   unit: \"%\" ]];\n    input event float echoFb      [[ name: \"Feedback\",     min: 0.0,    max: 68.0,    init: 36.0,   unit: \"%\" ]];\n    input event float airWidth    [[ name: \"Width\",        min: 0.0,    max: 100.0,   init: 82.0,   unit: \"%\" ]];\n\n    float chAmt = 0.58f;\n    float toneHz = 5400.0f;\n    float eMix = 0.44f;\n    float eFb = 0.36f;\n    float wAmt = 0.82f;\n\n    float<2>[65536] echoBuf;\n    wrap<65536> ewp;\n    float<2>[8192] chBuf;\n    wrap<8192> cwp;\n\n    float lfo1 = 0.0f;\n    float lfo2 = 1.5707f;\n    float<2> echoLp = 0.0f;\n    float<2> hpState = 0.0f;\n\n    event chorusDepth (float v) { chAmt = v * 0.01f; }\n    event combTone (float v)    { toneHz = v; }\n    event echoMix (float v)     { eMix = v * 0.01f; }\n    event echoFb (float v)      { eFb = v * 0.01f; }\n    event airWidth (float v)    { wAmt = v * 0.01f; }\n\n    float<2> readCh (float d)\n    {\n        let c = clamp (d, 2.0f, 8000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = chBuf[wrap<8192> (int (cwp) - i0)];\n        let b = chBuf[wrap<8192> (int (cwp) - i0 - 1)];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let hpA = clamp (1.0f - exp (-6.2831853f * 180.0f / fs), 0.001f, 0.3f);\n            hpState += (in - hpState) * hpA;\n            let sig = in - hpState;\n\n            // Glass stereo comb chorus (8-16 ms modulated taps)\n            chBuf[cwp] = sig;\n            lfo1 += 6.2831853f * 0.72f / fs;\n            if (lfo1 > 6.2831853f) lfo1 -= 6.2831853f;\n            lfo2 += 6.2831853f * 1.17f / fs;\n            if (lfo2 > 6.2831853f) lfo2 -= 6.2831853f;\n\n            let cL = readCh ((9.2f + 4.0f * chAmt * sin (lfo1)) * 0.001f * fs)[0];\n            let cR = readCh ((12.8f + 4.2f * chAmt * sin (lfo2)) * 0.001f * fs)[1];\n            let chorused = sig * (1.0f - 0.38f * chAmt) + float<2> (cL, cR) * (0.58f * chAmt);\n\n            // 84 BPM ping-pong delay: L = 16th (178.6 ms), R = dotted-16th (267.9 ms)\n            let tapL = max (64, min (65000, int (0.1786f * fs)));\n            let tapR = max (64, min (65000, int (0.2679f * fs)));\n            let dL = echoBuf[wrap<65536> (int (ewp) - tapL)][0];\n            let dR = echoBuf[wrap<65536> (int (ewp) - tapR)][1];\n            let delayed = float<2> (dL, dR);\n\n            let lpA = clamp (1.0f - exp (-6.2831853f * min (toneHz, fs * 0.42f) / fs), 0.005f, 0.96f);\n            echoLp += (delayed - echoLp) * lpA;\n\n            // Cross-feed ping-pong feedback\n            echoBuf[ewp] = tanh (chorused + float<2> (echoLp[1], echoLp[0]) * eFb);\n\n            let mixed = chorused + echoLp * eMix;\n            let mid = 0.5f * (mixed[0] + mixed[1]);\n            let side = 0.5f * (mixed[0] - mixed[1]) * (0.65f + wAmt * 0.85f);\n\n            cwp++;\n            ewp++;\n            out <- float<2> (mid + side, mid - side) * 0.90f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Avant-Fusion Comb & Glass Echo",
+    "subtitle": "Stereo glass comb chorus + 84 BPM ping-pong echo",
+    "theme": "mint",
+    "visualizer": "stereo",
+    "xy_pads": [
+      {
+        "label": "Echo Mix x Feedback",
+        "x": "echoMix",
+        "y": "echoFb",
+        "group": "Echo"
+      }
+    ],
+    "groups": {
+      "chorusDepth": "Chorus",
+      "combTone": "Chorus",
+      "echoMix": "Echo",
+      "echoFb": "Echo",
+      "airWidth": "Space"
+    }
+  },
+  "mix": 0.65,
+  "param_values": {
+    "chorusDepth": 58.0,
+    "combTone": 5400.0,
+    "echoMix": 44.0,
+    "echoFb": 36.0,
+    "airWidth": 82.0
+  }
+}

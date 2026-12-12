@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Velvet Chorus Space",
+  "slug": "velvet_chorus_space",
+  "description": "Dual-LFO lush pastel stereo chorus with width shaping",
+  "cmajor_code": "processor VelvetChorusSpace\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float rate   [[ name: \"Rate\",  min: 0.1,  max: 6.0,   init: 0.85,  unit: \"Hz\" ]];\n    input event float depth  [[ name: \"Depth\", min: 0.0,  max: 100.0, init: 55.0,  unit: \"%\" ]];\n    input event float width  [[ name: \"Width\", min: 0.0,  max: 150.0, init: 120.0, unit: \"%\" ]];\n\n    float lfoRate = 0.85f;\n    float depthAmt = 0.55f;\n    float widthAmt = 1.2f;\n    float phase = 0.0f;\n\n    float<2>[8192] buf;\n    wrap<8192> writePos;\n\n    event rate (float v)  { lfoRate = v; }\n    event depth (float v) { depthAmt = v * 0.01f; }\n    event width (float v) { widthAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            phase += 6.2831853f * lfoRate / fs;\n            if (phase > 6.2831853f) phase -= 6.2831853f;\n\n            buf[writePos] = in;\n\n            let baseSamples = 0.014f * fs;\n            let modSamples = 0.006f * fs * depthAmt;\n            let dL = baseSamples + modSamples * sin (phase);\n            let dR = baseSamples + modSamples * cos (phase);\n\n            let iL0 = int (dL);\n            let fL = dL - float (iL0);\n            let sL = buf[wrap<8192> (int (writePos) - iL0)][0] * (1.0f - fL)\n                   + buf[wrap<8192> (int (writePos) - iL0 - 1)][0] * fL;\n\n            let iR0 = int (dR);\n            let fR = dR - float (iR0);\n            let sR = buf[wrap<8192> (int (writePos) - iR0)][1] * (1.0f - fR)\n                   + buf[wrap<8192> (int (writePos) - iR0 - 1)][1] * fR;\n\n            writePos++;\n\n            let wet = float<2> (sL, sR);\n            let blended = (in + wet) * 0.65f;\n            let mid = (blended[0] + blended[1]) * 0.5f;\n            let side = (blended[0] - blended[1]) * 0.5f * widthAmt;\n            out <- float<2> (mid + side, mid - side);\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Velvet Chorus Space",
+    "subtitle": "Dual-LFO pastel stereo shimmer",
+    "theme": "mint",
+    "visualizer": "waveform",
+    "xy_pads": [
+      { "label": "Rate × Depth", "x": "rate", "y": "depth", "group": "Motion" }
+    ],
+    "groups": {
+      "rate": "Motion",
+      "depth": "Motion",
+      "width": "Space"
+    }
+  },
+  "mix": 0.7,
+  "param_values": {
+    "rate": 0.85,
+    "depth": 55.0,
+    "width": 120.0
+  }
+}

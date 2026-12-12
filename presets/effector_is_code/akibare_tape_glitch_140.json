@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "name": "Akibare Tape Glitch 140",
+  "slug": "akibare_tape_glitch_140",
+  "description": "Half-beat rewind, tape stop, freeze and reverse gestures at 140 BPM. Lower Chance for occasional fills.",
+  "cmajor_code": "processor LemonTreeRandomTapeGlitch\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float bpm       [[ name: \"BPM\",        min: 60.0,  max: 180.0, init: 84.0,  step: 1.0, unit: \"bpm\" ]];\n    input event float chance    [[ name: \"Chance\",     min: 0.0,   max: 100.0, init: 34.0,  unit: \"%\" ]];\n    input event float modeSel   [[ name: \"Mode\",       min: 0.0,   max: 4.0,   init: 0.0,   step: 1.0, text: \"Random|Rewind|Stop|Freeze|Whip\" ]];\n    input event float rewindSpd [[ name: \"Rewind Spd\", min: 0.8,   max: 2.2,   init: 1.45,  unit: \"x\" ]];\n    input event float freezeMs  [[ name: \"Freeze ms\",  min: 18.0,  max: 90.0,  init: 36.0,  unit: \"ms\" ]];\n    input event float tapeGrit  [[ name: \"Tape Grit\",  min: 0.0,   max: 100.0, init: 24.0,  unit: \"%\" ]];\n\n    float tempoBpm = 84.0f;\n    float chanceAmt = 0.34f;\n    int forcedMode = 0; // 0=Auto Random, 1=Rewind, 2=TapeStop, 3=MicroFreeze, 4=ReverseWhip\n    float revSpeed = 1.45f;\n    float frzMs = 36.0f;\n    float gritAmt = 0.24f;\n\n    // Four seconds at 48 kHz. Fade at the start of recorded history.\n    float<2>[192000] tape;\n    wrap<192000> wp;\n    int recorded = 0;\n\n    int cycleSamples = 0;\n    int activeMode = 0;\n    bool activeGlitch = false;\n    int glitchLen = 8000;\n    float readBack = 64.0f;\n    float stopVel = 1.0f;\n    int frzPos = 0;\n    int frzAnchor = 0;\n    float<2> tapeLp = 0.0f;\n    int rngState = 20261206;\n\n    event bpm (float v)       { tempoBpm = clamp (v, 60.0f, 180.0f); }\n    event chance (float v)    { chanceAmt = v * 0.01f; }\n    event modeSel (float v)   { forcedMode = int (v + 0.5f); }\n    event rewindSpd (float v) { revSpeed = v; }\n    event freezeMs (float v)  { frzMs = v; }\n    event tapeGrit (float v)  { gritAmt = v * 0.01f; }\n\n    float<2> readTape (float delaySamples)\n    {\n        let c = clamp (delaySamples, 2.0f, 190000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = tape[wrap<192000> (int (wp) - i0)];\n        let b = tape[wrap<192000> (int (wp) - i0 - 1)];\n        let headroom = float (recorded) - delaySamples;\n        let edge = clamp (headroom / (0.006f * float (processor.frequency)), 0.0f, 1.0f);\n        return (a * (1.0f - f) + b * f) * edge;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            tape[wp] = in;\n            recorded = min (190000, recorded + 1);\n\n            // Beat-synced gesture grid (1/2 beat = 8th-note window @ BPM)\n            let beatN = max (4096, int ((60.0f / tempoBpm) * 0.5f * fs));\n            if (cycleSamples == 0)\n            {\n                rngState = (rngState * 1103515245 + 12345) & 0x7fffffff;\n                let rProb = float ((rngState >> 16) & 0x3ff) / 1024.0f;\n                activeGlitch = (chanceAmt >= 0.99f) || (rProb < chanceAmt);\n\n                rngState = (rngState * 1103515245 + 12345) & 0x7fffffff;\n                let randMode = (rngState >> 16) % 4;\n                activeMode = (forcedMode == 0)\n                           ? ((randMode == activeMode) ? ((activeMode + 1) % 4) : randMode)\n                           : (forcedMode - 1);\n\n                // Gesture lasts 45-78% of half-beat (~160-280ms @ 84 BPM) then snaps cleanly back to dry!\n                rngState = (rngState * 1103515245 + 12345) & 0x7fffffff;\n                let lenFrac = 0.45f + 0.33f * (float ((rngState >> 16) & 0xff) / 255.0f);\n                glitchLen = max (2048, int (float (beatN) * lenFrac));\n\n                readBack = 64.0f;\n                stopVel = 1.0f;\n                frzPos = 0;\n                frzAnchor = int (wp) - max (256, int (frzMs * 0.001f * fs));\n            }\n\n            float<2> result = in;\n\n            if (activeGlitch && cycleSamples < glitchLen)\n            {\n                // Fade the gesture edges over 8 ms.\n                let fadeN = max (64.0f, 0.008f * fs);\n                let gMix = min (1.0f, min (float (cycleSamples) / fadeN,\n                                           float (glitchLen - cycleSamples) / fadeN));\n                let gFrac = float (cycleSamples) / float (glitchLen);\n\n                float<2> wet = float<2> (0.0f);\n\n                if (activeMode == 0)\n                {\n                    // MODE 0: Authentic Varispeed Tape Rewind (-revSpeed)!\n                    readBack += (1.0f + revSpeed);\n                    wet = readTape (readBack);\n                }\n                else if (activeMode == 1)\n                {\n                    // MODE 1: Vinyl / Tape Stop Pitch-Drop -> True Digital Silence Pocket!\n                    let decel = (3.2f + 2.0f * gritAmt) / fs;\n                    stopVel = max (0.0f, stopVel - decel);\n                    readBack += (1.0f - stopVel);\n                    wet = readTape (readBack) * min (1.0f, stopVel * 3.5f);\n                }\n                else if (activeMode == 2)\n                {\n                    // MODE 2: Crisp 64th Micro-Freeze Stutter with subtle upward pitch drift!\n                    let sliceN = max (256, min (8000, int (frzMs * 0.001f * fs)));\n                    let posIn = frzPos % sliceN;\n                    let sFrac = float (posIn) / float (sliceN);\n                    let gWin = 0.5f - 0.5f * cos (6.2831853f * sFrac);\n                    let drift = 1.0f + 0.05f * float ((frzPos / sliceN) % 4);\n                    let idxF = float (frzAnchor) + float (posIn) * drift;\n                    let i0 = int (floor (idxF));\n                    let f = idxF - float (i0);\n                    let sA = tape[wrap<192000> (i0)];\n                    let sB = tape[wrap<192000> (i0 + 1)];\n                    wet = (sA * (1.0f - f) + sB * f) * gWin * 1.12f;\n                    frzPos++;\n                }\n                else\n                {\n                    // MODE 3: Fast Stereo-Flipped Reverse Rewind Whip (-1.8x) + clean tail breath!\n                    if (gFrac < 0.74f)\n                    {\n                        readBack += (1.0f + revSpeed * 1.25f);\n                        let fadeOut = min (1.0f, (0.74f - gFrac) * float (glitchLen) / fadeN);\n                        let rawR = readTape (readBack) * fadeOut;\n                        wet = float<2> (rawR[1], rawR[0]);\n                    }\n                    else\n                    {\n                        wet = float<2> (0.0f);\n                    }\n                }\n\n                // Warm analog cassette color on glitch slice\n                let lpHz = 7200.0f - gritAmt * 2800.0f;\n                let lpA = clamp (1.0f - exp (-6.2831853f * lpHz / fs), 0.01f, 0.95f);\n                tapeLp += (wet - tapeLp) * lpA;\n                let colored = tanh (tapeLp * (1.0f + gritAmt * 0.50f));\n                result = in * (1.0f - gMix) + colored * gMix;\n            }\n\n            wp++;\n            cycleSamples++;\n            if (cycleSamples >= beatN)\n                cycleSamples = 0;\n\n            out <- result;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare Tape Glitch 140",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "lavender",
+    "visualizer": "spectrum",
+    "groups": {
+      "bpm": "Sync",
+      "chance": "Tape Glitch",
+      "modeSel": "Tape Glitch",
+      "rewindSpd": "Tape Glitch",
+      "freezeMs": "Color",
+      "tapeGrit": "Color"
+    },
+    "xy_pads": [
+      {
+        "label": "Chance x Rewind Speed",
+        "x": "chance",
+        "y": "rewindSpd",
+        "group": "Tape Glitch"
+      },
+      {
+        "label": "Freeze ms x Tape Grit",
+        "x": "freezeMs",
+        "y": "tapeGrit",
+        "group": "Color"
+      }
+    ]
+  },
+  "mix": 1.0,
+  "param_values": {
+    "bpm": 140.0,
+    "chance": 100.0,
+    "modeSel": 0.0,
+    "rewindSpd": 1.55,
+    "freezeMs": 32.0,
+    "tapeGrit": 18.0
+  }
+}

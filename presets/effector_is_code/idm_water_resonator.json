@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "IDM Water Resonator D-Maj",
+  "slug": "idm_water_resonator",
+  "description": "4-voice D-major modal water-bubble resonator with upward pitch-chirp on transients",
+  "cmajor_code": "processor IdmWaterResonator\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float resonance [[ name: \"Resonance\", min: 0.4,  max: 0.985, init: 0.94,  unit: \"\" ]];\n    input event float glide     [[ name: \"Chirp\",     min: 0.0,  max: 100.0, init: 55.0,  unit: \"%\" ]];\n    input event float octave    [[ name: \"Octave\",    min: 0.5,  max: 2.0,   init: 1.0,   unit: \"x\" ]];\n    input event float sparkle   [[ name: \"Sparkle\",   min: 0.0,  max: 100.0, init: 65.0,  unit: \"%\" ]];\n\n    float r = 0.94f;\n    float chirpAmt = 0.55f;\n    float octMult = 1.0f;\n    float sparkleAmt = 0.65f;\n\n    // Envelope follower drives upward Minnaert bubble chirp\n    float env = 0.0f;\n    // 4 modal resonator pairs tuned to D5 (587.33), F#5 (739.99), A5 (880.0), C#6 (1108.73)\n    float y1_0 = 0.0f, y2_0 = 0.0f;\n    float y1_1 = 0.0f, y2_1 = 0.0f;\n    float y1_2 = 0.0f, y2_2 = 0.0f;\n    float y1_3 = 0.0f, y2_3 = 0.0f;\n\n    event resonance (float v) { r = v; }\n    event glide (float v)     { chirpAmt = v * 0.01f; }\n    event octave (float v)    { octMult = v; }\n    event sparkle (float v)   { sparkleAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let mono = (in[0] + in[1]) * 0.5f;\n            let level = abs (mono);\n            let atk = clamp (1.0f - exp (-1.0f / (0.004f * fs)), 0.001f, 0.5f);\n            let rel = clamp (1.0f - exp (-1.0f / (0.065f * fs)), 0.0001f, 0.2f);\n            env += (level - env) * ((level > env) ? atk : rel);\n\n            // Upward bubble chirp as envelope decays\n            let chirp = 1.0f + chirpAmt * (0.38f * clamp (1.0f - env * 4.0f, 0.0f, 1.0f));\n            let radius = clamp (0.86f + r * 0.135f, 0.86f, 0.9965f);\n            let r2 = radius * radius;\n            let scale = (1.0f - radius) * 3.8f;\n\n            let w0 = 6.2831853f * clamp (587.33f * octMult * chirp, 120.0f, fs * 0.42f) / fs;\n            let w1 = 6.2831853f * clamp (739.99f * octMult * chirp, 120.0f, fs * 0.42f) / fs;\n            let w2 = 6.2831853f * clamp (880.00f * octMult * chirp, 120.0f, fs * 0.42f) / fs;\n            let w3 = 6.2831853f * clamp (1108.73f * octMult * chirp, 120.0f, fs * 0.42f) / fs;\n\n            let n0 = mono * scale + 2.0f * radius * cos (w0) * y1_0 - r2 * y2_0;\n            y2_0 = y1_0; y1_0 = n0;\n\n            let n1 = mono * scale + 2.0f * radius * cos (w1) * y1_1 - r2 * y2_1;\n            y2_1 = y1_1; y1_1 = n1;\n\n            let n2 = mono * scale + 2.0f * radius * cos (w2) * y1_2 - r2 * y2_2;\n            y2_2 = y1_2; y1_2 = n2;\n\n            let n3 = mono * scale + 2.0f * radius * cos (w3) * y1_3 - r2 * y2_3;\n            y2_3 = y1_3; y1_3 = n3;\n\n            let resL = (n0 * 0.85f + n2 * 0.75f + n1 * 0.35f + n3 * 0.45f * sparkleAmt) * 0.65f;\n            let resR = (n1 * 0.85f + n3 * 0.80f * sparkleAmt + n0 * 0.35f + n2 * 0.45f) * 0.65f;\n\n            out <- tanh (float<2> (resL, resR));\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "IDM Water Resonator",
+    "subtitle": "D-Major modal bubble bank + Minnaert upward chirp",
+    "theme": "mint",
+    "visualizer": "spectrum",
+    "xy_pads": [
+      { "label": "Resonance × Chirp", "x": "resonance", "y": "glide", "group": "Resonator" }
+    ],
+    "groups": {
+      "resonance": "Resonator",
+      "glide": "Resonator",
+      "octave": "Tone",
+      "sparkle": "Tone"
+    }
+  },
+  "mix": 0.65,
+  "param_values": {
+    "resonance": 0.94,
+    "glide": 55.0,
+    "octave": 1.0,
+    "sparkle": 65.0
+  }
+}

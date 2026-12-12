@@ -1,0 +1,9 @@
+{
+  "Keys": { "bank": "instruments/upright/bank.json", "peak_db": -8, "pan": -0.09 },
+  "Bass": { "plugin": "C:/Program Files/Common Files/VST3/Your Bass.vst3", "transpose": 0, "key_range": [28, 56], "peak_db": -11 },
+  "Guitar": { "plugin": "C:/Program Files/Common Files/VST3/Your Guitar.vst3", "peak_db": -13, "pan": 0.15 },
+  "Kick": { "samples": ["samples/kick.wav"], "peak_db": -8 },
+  "Snare": { "samples": ["samples/snare.wav"], "peak_db": -11, "pan": -0.06 },
+  "Hat": { "samples": ["samples/hat-a.wav", "samples/hat-b.wav"], "peak_db": -18, "pan": 0.24 },
+  "Open": { "samples": ["samples/open.wav"], "peak_db": -22, "pan": 0.26 }
+}

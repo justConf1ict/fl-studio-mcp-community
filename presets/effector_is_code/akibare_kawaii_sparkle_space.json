@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Akibare Kawaii Sparkle Space",
+  "slug": "akibare_kawaii_sparkle_space",
+  "description": "High-pass, stereo chorus and tempo delay with a bright top end for keys and plucks.",
+  "cmajor_code": "processor AkibareKawaiiSparkleSpace\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float bpm       [[ name: \"BPM\",       min: 100.0, max: 180.0, init: 140.0, unit: \"bpm\" ]];\n    input event float hpfHz     [[ name: \"HPF Hz\",    min: 60.0,  max: 600.0, init: 180.0, unit: \"Hz\" ]];\n    input event float chorusMix [[ name: \"Chorus\",    min: 0.0,   max: 100.0, init: 35.0,  unit: \"%\" ]];\n    input event float delayMix  [[ name: \"PingPong\",  min: 0.0,   max: 65.0,  init: 22.0,  unit: \"%\" ]];\n    input event float shimmerDb [[ name: \"Sparkle\",   min: -2.0,  max: 6.0,   init: 3.0,   unit: \"dB\" ]];\n    input event float width     [[ name: \"Width\",     min: 50.0,  max: 170.0, init: 132.0, unit: \"%\" ]];\n\n    float pBpm = 140.0f;\n    float pHpf = 180.0f;\n    float pChorus = 0.35f;\n    float pDelay = 0.22f;\n    float pShim = 3.0f;\n    float pWidth = 1.32f;\n\n    float<2>[48000] dlyBuf;\n    wrap<48000> wp;\n    float<2> hpLp = 0.0f;\n    float<2> shimLp = 0.0f;\n    float<2> fbLp = 0.0f;\n    float lfoPhase = 0.0f;\n\n    event bpm (float v)       { pBpm = clamp (v, 100.0f, 180.0f); }\n    event hpfHz (float v)     { pHpf = v; }\n    event chorusMix (float v) { pChorus = v * 0.01f; }\n    event delayMix (float v)  { pDelay = v * 0.01f; }\n    event shimmerDb (float v) { pShim = v; }\n    event width (float v)     { pWidth = v * 0.01f; }\n\n    float readCh (int ch, float dSamp)\n    {\n        let c = clamp (dSamp, 2.0f, 47000.0f);\n        let i0 = int (c);\n        let f = c - float (i0);\n        let a = dlyBuf[wrap<48000> (int (wp) - i0)][ch];\n        let b = dlyBuf[wrap<48000> (int (wp) - i0 - 1)][ch];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n\n            // HPF to keep low-end crystal clean\n            let aHp = clamp (1.0f - exp (-6.2831853f * pHpf / fs), 0.001f, 0.5f);\n            hpLp += (in - hpLp) * aHp;\n            let dry = in - hpLp;\n\n            // Dotted-8th (0.75 beat) & 8th (0.50 beat) stereo ping-pong delay\n            let beatS = 60.0f / pBpm;\n            let dL = min (46000.0f, beatS * 0.75f * fs);\n            let dR = min (46000.0f, beatS * 0.50f * fs);\n            let tapL = readCh (1, dL);\n            let tapR = readCh (0, dR);\n            let taps = float<2> (tapL, tapR);\n\n            // Soft lowpass in delay feedback for pastel dreamy tail\n            let aFb = 1.0f - exp (-6.2831853f * 4200.0f / fs);\n            fbLp += (taps - fbLp) * aFb;\n            dlyBuf[wp] = dry + fbLp * 0.34f;\n\n            // Gentle stereo pastel chorus (8..14 ms)\n            lfoPhase += 6.2831853f * 0.65f / fs;\n            if (lfoPhase > 6.2831853f) lfoPhase -= 6.2831853f;\n            let modL = (0.0095f + 0.0028f * sin (lfoPhase)) * fs;\n            let modR = (0.0115f + 0.0028f * cos (lfoPhase)) * fs;\n            let chor = float<2> (readCh (0, modL), readCh (1, modR));\n\n            var y = dry * (1.0f - 0.35f * pChorus) + chor * (0.55f * pChorus) + fbLp * pDelay;\n\n            // Kawaii sparkle shelf (~6.5 kHz)\n            let aSh = clamp (1.0f - exp (-6.2831853f * 6500.0f / fs), 0.01f, 0.9f);\n            shimLp += (y - shimLp) * aSh;\n            let hi = y - shimLp;\n            y = y + hi * (pow (10.0f, pShim / 20.0f) - 1.0f);\n\n            // M/S Width\n            let m = 0.5f * (y[0] + y[1]);\n            let s = 0.5f * (y[0] - y[1]) * pWidth;\n\n            wp++;\n            out <- clamp (float<2> (m + s, m - s), float<2> (-1.5f), float<2> (1.5f));\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare Kawaii Sparkle Space",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "sky",
+    "visualizer": "spectrum",
+    "groups": {
+      "chorusMix": "Space",
+      "delayMix": "Space",
+      "width": "Space",
+      "hpfHz": "Tone",
+      "shimmerDb": "Tone",
+      "bpm": "Tempo"
+    },
+    "xy_pads": []
+  },
+  "mix": 1.0,
+  "param_values": {
+    "bpm": 140.0,
+    "hpfHz": 185.0,
+    "chorusMix": 38.0,
+    "delayMix": 22.0,
+    "shimmerDb": 3.2,
+    "width": 135.0
+  }
+}

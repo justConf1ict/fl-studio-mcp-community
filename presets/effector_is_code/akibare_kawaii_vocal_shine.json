@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "name": "Akibare Kawaii Vocal Shine",
+  "slug": "akibare_kawaii_vocal_shine",
+  "description": "Presence, air and a tempo delay for vocals. Set BPM to match your project.",
+  "cmajor_code": "processor AkibareKawaiiVocalShine\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float bpm     [[ name: \"BPM\",      min: 100.0, max: 180.0, init: 140.0, unit: \"bpm\" ]];\n    input event float presDb  [[ name: \"Presence\", min: -3.0,  max: 7.0,   init: 4.0,   unit: \"dB\" ]];\n    input event float airDb   [[ name: \"Air\",      min: -3.0,  max: 7.0,   init: 3.5,   unit: \"dB\" ]];\n    input event float echoMix [[ name: \"Echo\",     min: 0.0,   max: 50.0,  init: 18.0,  unit: \"%\" ]];\n    input event float width   [[ name: \"Width\",    min: 50.0,  max: 150.0, init: 118.0, unit: \"%\" ]];\n    input event float outGain [[ name: \"Out Gain\", min: 0.5,   max: 1.08,  init: 1.02,  unit: \"x\" ]];\n\n    float pBpm = 140.0f;\n    float pPres = 4.0f;\n    float pAir = 3.5f;\n    float pEcho = 0.18f;\n    float pWidth = 1.18f;\n    float pOut = 1.02f;\n\n    float<2>[48000] buf;\n    wrap<48000> wp;\n    float<2> hpLp = 0.0f;\n    float<2> lpLo = 0.0f;\n    float<2> lpHi = 0.0f;\n    float<2> airLp = 0.0f;\n    float<2> fbLp = 0.0f;\n\n    event bpm (float v)     { pBpm = clamp (v, 100.0f, 180.0f); }\n    event presDb (float v)  { pPres = v; }\n    event airDb (float v)   { pAir = v; }\n    event echoMix (float v) { pEcho = v * 0.01f; }\n    event width (float v)   { pWidth = v * 0.01f; }\n    event outGain (float v) { pOut = clamp (v, 0.5f, 1.08f); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n\n            // Clean 240 Hz HPF\n            let aHp = 1.0f - exp (-6.2831853f * 240.0f / fs);\n            hpLp += (in - hpLp) * aHp;\n            let dry = in - hpLp;\n\n            // Linear Presence band (1.4 kHz - 4.8 kHz)\n            let a1 = 1.0f - exp (-6.2831853f * 1400.0f / fs);\n            let a2 = 1.0f - exp (-6.2831853f * 4800.0f / fs);\n            lpLo += (dry - lpLo) * a1;\n            lpHi += (dry - lpHi) * a2;\n            let presBand = lpHi - lpLo;\n\n            // Linear Air shelf (>7.5 kHz)\n            let aAir = 1.0f - exp (-6.2831853f * 7500.0f / fs);\n            airLp += (dry - airLp) * aAir;\n            let airBand = dry - airLp;\n\n            let eqd = dry\n                    + presBand * (pow (10.0f, pPres / 20.0f) - 1.0f)\n                    + airBand  * (pow (10.0f, pAir  / 20.0f) - 1.0f);\n\n            // 140 BPM stereo 8th/dotted-8th vocal echo\n            let beatS = 60.0f / pBpm;\n            let dL = min (46000, int (beatS * 0.50f * fs));\n            let dR = min (46000, int (beatS * 0.75f * fs));\n            let tap = float<2> (buf[wrap<48000> (int (wp) - dL)][1],\n                                buf[wrap<48000> (int (wp) - dR)][0]);\n            let aFb = 1.0f - exp (-6.2831853f * 3800.0f / fs);\n            fbLp += (tap - fbLp) * aFb;\n            buf[wp] = eqd + fbLp * 0.28f;\n\n            let y = eqd + fbLp * pEcho;\n            let m = 0.5f * (y[0] + y[1]);\n            let s = 0.5f * (y[0] - y[1]) * pWidth;\n\n            wp++;\n            out <- clamp (float<2> (m + s, m - s) * pOut, float<2> (-1.0f), float<2> (1.0f));\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare Kawaii Vocal Shine",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "lavender",
+    "visualizer": "spectrum",
+    "groups": {
+      "presDb": "Tone",
+      "airDb": "Tone",
+      "bpm": "Echo",
+      "echoMix": "Echo",
+      "width": "Echo",
+      "outGain": "Level"
+    },
+    "xy_pads": []
+  },
+  "mix": 1.0,
+  "param_values": {
+    "bpm": 140.0,
+    "presDb": 4.2,
+    "airDb": 3.6,
+    "echoMix": 18.0,
+    "width": 118.0,
+    "outGain": 1.04
+  }
+}

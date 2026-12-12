@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "Botanica Bubble Granulator",
+  "slug": "botanica_bubble_granulator",
+  "description": "Multi-tap harmonic granular micro-delay with rising resonant bubble formant sweep and wide stereo ping-pong scatter",
+  "cmajor_code": "processor BotanicaBubbleGranulator\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float density   [[ name: \"Density\",   min: 1.0,   max: 16.0,   init: 7.5,    unit: \"Hz\" ]];\n    input event float pitchUp   [[ name: \"Shimmer\",   min: 0.0,   max: 100.0,  init: 68.0,   unit: \"%\" ]];\n    input event float bubbleQ   [[ name: \"Bubble Q\",  min: 0.1,   max: 0.80,   init: 0.58,   unit: \"\" ]];\n    input event float scatter   [[ name: \"Scatter\",   min: 0.0,   max: 100.0,  init: 82.0,   unit: \"%\" ]];\n    input event float feedback  [[ name: \"Feedback\",  min: 0.0,   max: 72.0,   init: 38.0,   unit: \"%\" ]];\n    input event float airGain   [[ name: \"Air\",       min: -6.0,  max: 6.0,    init: 2.0,    unit: \"dB\" ]];\n\n    float grainRate = 7.5f;\n    float shimmerAmt = 0.68f;\n    float resQ = 0.58f;\n    float scatterAmt = 0.82f;\n    float fb = 0.38f;\n    float airLin = 1.26f;\n\n    float<2>[96000] ring;\n    wrap<96000> wp;\n    float ph1 = 0.0f;\n    float ph2 = 0.37f;\n    float ph3 = 0.71f;\n\n    // Smooth 2-pole SVF with continuous cosine LFO (zero wrap-discontinuity clicks)\n    float<2> svfLow = 0.0f;\n    float<2> svfBand = 0.0f;\n    float<2> airLp = 0.0f;\n\n    event density (float v)  { grainRate = v; }\n    event pitchUp (float v)  { shimmerAmt = v * 0.01f; }\n    event bubbleQ (float v)  { resQ = v; }\n    event scatter (float v)  { scatterAmt = v * 0.01f; }\n    event feedback (float v) { fb = v * 0.01f; }\n    event airGain (float v)  { airLin = std::levels::dBtoGain (v); }\n\n    float<2> readFrac (float delaySamples)\n    {\n        let clamped = clamp (delaySamples, 4.0f, 95000.0f);\n        let i0 = int (clamped);\n        let f = clamped - float (i0);\n        let a = ring[wrap<96000> (int (wp) - i0)];\n        let b = ring[wrap<96000> (int (wp) - i0 - 1)];\n        return a * (1.0f - f) + b * f;\n    }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let inc = grainRate / fs;\n\n            ph1 += inc;\n            if (ph1 >= 1.0f) ph1 -= 1.0f;\n            ph2 += inc * 1.3333f;\n            if (ph2 >= 1.0f) ph2 -= 1.0f;\n            ph3 += inc * 1.618f;\n            if (ph3 >= 1.0f) ph3 -= 1.0f;\n\n            // Smooth Hanning grain envelopes (strictly 0 at phase wrap = click-free)\n            let w1 = 0.5f - 0.5f * cos (6.2831853f * ph1);\n            let w2 = 0.5f - 0.5f * cos (6.2831853f * ph2);\n            let w3 = 0.5f - 0.5f * cos (6.2831853f * ph3);\n\n            let g1Delay = (0.045f + (1.0f - ph1) * 0.065f) * fs;\n            let g2Delay = (0.110f + (1.0f - ph2) * 0.045f) * fs;\n            let g3Delay = (0.185f + (1.0f - ph3) * 0.085f) * fs;\n\n            let s1 = readFrac (g1Delay) * w1;\n            let s2 = readFrac (g2Delay) * w2;\n            let s3 = readFrac (g3Delay) * w3;\n\n            let p1 = float<2> (1.0f, 1.0f - 0.65f * scatterAmt);\n            let p2 = float<2> (1.0f - 0.65f * scatterAmt, 1.0f);\n            let p3 = float<2> (0.75f + 0.25f * sin (6.2831853f * ph3), 0.75f - 0.25f * sin (6.2831853f * ph3));\n\n            let grains = (s1 * p1 * (0.45f + 0.55f * shimmerAmt) + s2 * p2 * 0.65f + s3 * p3 * 0.55f) * 0.62f;\n\n            // Smooth continuous cosine bubble formant sweep (850 Hz <-> 2900 Hz, zero jumps!)\n            let smoothLfo = 0.5f * (0.5f - 0.5f * cos (6.2831853f * ph1)) + 0.5f * (0.5f - 0.5f * cos (6.2831853f * ph2));\n            let sweepHz = 850.0f + 2050.0f * smoothLfo;\n            let fCut = clamp (2.0f * sin (3.14159265f * clamp (sweepHz, 120.0f, fs * 0.22f) / fs), 0.01f, 0.75f);\n            let damp = clamp (1.0f - resQ * 0.72f, 0.28f, 0.95f);\n            let hp = grains - svfLow - damp * svfBand;\n            svfBand = clamp (svfBand + fCut * hp, float<2> (-1.5f), float<2> (1.5f));\n            svfLow  = clamp (svfLow  + fCut * svfBand, float<2> (-1.5f), float<2> (1.5f));\n\n            let bubbly = grains * 0.55f + svfBand * 0.65f;\n\n            let airAlpha = clamp (1.0f - exp (-6.2831853f * 3800.0f / fs), 0.01f, 0.95f);\n            airLp += (bubbly - airLp) * airAlpha;\n            let aired = airLp + (bubbly - airLp) * airLin;\n\n            let fbSig = float<2> (aired[1], aired[0]) * (fb * 0.75f);\n            ring[wp] = tanh ((in + fbSig) * 0.75f);\n            wp++;\n\n            out <- aired * 0.85f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Botanica Bubble Granulator",
+    "subtitle": "3-lane harmonic granular bubbles + Minnaert formant sweep",
+    "theme": "sky",
+    "visualizer": "stereo",
+    "xy_pads": [
+      { "label": "Density × Shimmer", "x": "density", "y": "pitchUp", "group": "Grains" }
+    ],
+    "groups": {
+      "density": "Grains",
+      "pitchUp": "Grains",
+      "bubbleQ": "Bubble",
+      "scatter": "Bubble",
+      "feedback": "Space",
+      "airGain": "Space"
+    }
+  },
+  "mix": 0.72,
+  "param_values": {
+    "density": 7.5,
+    "pitchUp": 68.0,
+    "bubbleQ": 0.72,
+    "scatter": 82.0,
+    "feedback": 44.0,
+    "airGain": 3.0
+  }
+}

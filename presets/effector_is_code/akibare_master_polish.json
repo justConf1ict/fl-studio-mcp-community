@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "Akibare Master Polish",
+  "slug": "akibare_master_polish",
+  "description": "Stereo width, low and high shelves, drive and an output ceiling for a mix bus.",
+  "cmajor_code": "processor AkibareMasterPolish\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float width     [[ name: \"Width\",    min: 80.0,  max: 160.0, init: 122.0, unit: \"%\" ]];\n    input event float airDb     [[ name: \"Air\",      min: -2.0,  max: 4.0,   init: 1.5,   unit: \"dB\" ]];\n    input event float lowDb     [[ name: \"Sub Body\", min: -3.0,  max: 4.0,   init: 0.8,   unit: \"dB\" ]];\n    input event float driveDb   [[ name: \"Glue Drv\", min: 0.0,   max: 8.0,   init: 3.2,   unit: \"dB\" ]];\n    input event float ceilDb    [[ name: \"Ceiling\",  min: -2.0,  max: -0.1,  init: -0.3,  unit: \"dB\" ]];\n\n    float pWidth = 1.22f;\n    float pAir = 1.5f;\n    float pLow = 0.8f;\n    float pDrive = 1.445f;\n    float pCeil = 0.966f;\n\n    float<2> subLp = 0.0f;\n    float<2> airLp = 0.0f;\n    float limEnv = 1.0f;\n\n    event width (float v)   { pWidth = v * 0.01f; }\n    event airDb (float v)   { pAir = v; }\n    event lowDb (float v)   { pLow = v; }\n    event driveDb (float v) { pDrive = pow (10.0f, v / 20.0f); }\n    event ceilDb (float v)  { pCeil = pow (10.0f, v / 20.0f); }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let x = in;\n\n            // Split <110 Hz (keep tight mono!) vs >110 Hz (wide kawaii stereo)\n            let aSub = 1.0f - exp (-6.2831853f * 110.0f / fs);\n            subLp += (x - subLp) * aSub;\n            let hi = x - subLp;\n            let subM = 0.5f * (subLp[0] + subLp[1]) * pow (10.0f, pLow / 20.0f);\n\n            let m = 0.5f * (hi[0] + hi[1]);\n            let s = 0.5f * (hi[0] - hi[1]) * pWidth;\n            var y = float<2> (subM + m + s, subM + m - s);\n\n            // Silky master air shelf (>8.5 kHz)\n            let aAir = 1.0f - exp (-6.2831853f * 8500.0f / fs);\n            airLp += (y - airLp) * aAir;\n            y = y + (y - airLp) * (pow (10.0f, pAir / 20.0f) - 1.0f);\n\n            // Input drive + transparent soft-knee peak limiter\n            y = y * pDrive;\n            let pk = max (abs (y[0]), abs (y[1]));\n            let targetG = (pk > pCeil) ? (pCeil / pk) : 1.0f;\n            let aAtt = 1.0f - exp (-1.0f / (0.0005f * fs));\n            let aRel = 1.0f - exp (-1.0f / (0.065f * fs));\n            let coeff = (targetG < limEnv) ? aAtt : aRel;\n            limEnv += (targetG - limEnv) * coeff;\n            y = y * limEnv;\n\n            // Safety soft clip right at ceiling\n            y = clamp (y, float<2> (-pCeil), float<2> (pCeil));\n            out <- y;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Akibare Master Polish",
+    "subtitle": "Akibare Kawaii Garage DSP",
+    "theme": "sky",
+    "visualizer": "spectrum",
+    "groups": {
+      "airDb": "Tone",
+      "lowDb": "Tone",
+      "width": "Tone",
+      "driveDb": "Level",
+      "ceilDb": "Level"
+    },
+    "xy_pads": []
+  },
+  "mix": 1.0,
+  "param_values": {
+    "width": 124.0,
+    "airDb": 1.6,
+    "lowDb": 0.8,
+    "driveDb": 3.5,
+    "ceilDb": -0.3
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "Pastel IDM Micro-Glitch",
+  "slug": "pastel_idm_microglitch",
+  "description": "162 BPM synced micro-stutter ratchet with ping-pong stereo flip and pastel air shimmer",
+  "cmajor_code": "processor PastelIdmMicroGlitch\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float stutter   [[ name: \"Stutter\",  min: 0.0,  max: 100.0, init: 42.0,  unit: \"%\" ]];\n    input event float sliceMs   [[ name: \"Slice\",    min: 20.0, max: 140.0, init: 46.3,  unit: \"ms\" ]];\n    input event float flipRate  [[ name: \"Pan Flip\", min: 0.5,  max: 12.0,  init: 5.4,   unit: \"Hz\" ]];\n    input event float sparkle   [[ name: \"Sparkle\",  min: 0.0,  max: 100.0, init: 40.0,  unit: \"%\" ]];\n\n    float stutterAmt = 0.42f;\n    float sliceLengthMs = 46.3f;\n    float panHz = 5.4f;\n    float sparkleAmt = 0.40f;\n\n    float<2>[32768] capBuf;\n    wrap<32768> wp;\n    int slicePos = 0;\n    float panPhase = 0.0f;\n    float<2> airLp = 0.0f;\n\n    event stutter (float v)  { stutterAmt = v * 0.01f; }\n    event sliceMs (float v)  { sliceLengthMs = v; }\n    event flipRate (float v) { panHz = v; }\n    event sparkle (float v)  { sparkleAmt = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let sliceSamples = max (256, int (sliceLengthMs * 0.001f * fs));\n\n            capBuf[wp] = in;\n\n            let readBack = sliceSamples + (slicePos % sliceSamples);\n            let rawSlice = capBuf[wrap<32768> (int (wp) - readBack)];\n\n            // Pure raised-cosine Hanning window: guaranteed zero click at slice wrap\n            let frac = float (slicePos % sliceSamples) / float (sliceSamples);\n            let win = 0.5f - 0.5f * cos (6.2831853f * frac);\n\n            panPhase += 6.2831853f * panHz / fs;\n            if (panPhase > 6.2831853f) panPhase -= 6.2831853f;\n            let panL = 0.55f + 0.45f * sin (panPhase);\n            let panR = 0.55f - 0.45f * sin (panPhase);\n\n            let glitched = float<2> (rawSlice[1] * panL, rawSlice[0] * panR) * win;\n            let blended = in * (1.0f - stutterAmt) + glitched * stutterAmt;\n\n            let alpha = clamp (1.0f - exp (-6.2831853f * 4500.0f / fs), 0.01f, 0.95f);\n            airLp += (blended - airLp) * alpha;\n            let crisp = airLp + (blended - airLp) * (1.0f + sparkleAmt * 0.45f);\n\n            wp++;\n            slicePos++;\n            if (slicePos >= sliceSamples * 8) slicePos = 0;\n\n            out <- crisp * 0.90f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Pastel IDM Micro-Glitch",
+    "subtitle": "162 BPM micro-stutter ratchets + stereo ping-pong",
+    "theme": "lavender",
+    "visualizer": "waveform",
+    "xy_pads": [
+      { "label": "Stutter × Slice", "x": "stutter", "y": "sliceMs", "group": "Glitch" }
+    ],
+    "groups": {
+      "stutter": "Glitch",
+      "sliceMs": "Glitch",
+      "flipRate": "Motion",
+      "sparkle": "Motion"
+    }
+  },
+  "mix": 0.55,
+  "param_values": {
+    "stutter": 48.0,
+    "sliceMs": 46.3,
+    "flipRate": 5.4,
+    "sparkle": 55.0
+  }
+}

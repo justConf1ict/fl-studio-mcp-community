@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "name": "Cloud Pastel Delay",
+  "slug": "cloud_pastel_delay",
+  "description": "Soft ping-pong stereo echo with damped pastel feedback filter",
+  "cmajor_code": "processor CloudPastelDelay\n{\n    input stream float<2> in;\n    output stream float<2> out;\n\n    input event float timeMs   [[ name: \"Time\",     min: 40.0,  max: 900.0,   init: 320.0,  unit: \"ms\" ]];\n    input event float feedback [[ name: \"Feedback\", min: 0.0,   max: 88.0,    init: 46.0,   unit: \"%\" ]];\n    input event float dampHz   [[ name: \"Damp\",     min: 500.0, max: 14000.0, init: 4200.0, unit: \"Hz\" ]];\n    input event float spread   [[ name: \"Spread\",   min: 0.0,   max: 100.0,   init: 75.0,   unit: \"%\" ]];\n\n    float delayMs = 320.0f;\n    float fb = 0.46f;\n    float damp = 4200.0f;\n    float pingPong = 0.75f;\n\n    float<2>[96000] buf;\n    wrap<96000> writePos;\n    float<2> dampState = 0.0f;\n\n    event timeMs (float v)   { delayMs = v; }\n    event feedback (float v) { fb = v * 0.01f; }\n    event dampHz (float v)   { damp = v; }\n    event spread (float v)   { pingPong = v * 0.01f; }\n\n    void main()\n    {\n        loop\n        {\n            let fs = float (processor.frequency);\n            let delaySamplesL = int (clamp (delayMs * 0.001f * fs, 16.0f, 95000.0f));\n            let delaySamplesR = int (clamp (delayMs * (1.0f + pingPong * 0.25f) * 0.001f * fs, 16.0f, 95000.0f));\n\n            let readL = buf[wrap<96000> (int (writePos) - delaySamplesL)][0];\n            let readR = buf[wrap<96000> (int (writePos) - delaySamplesR)][1];\n            let delayed = float<2> (readL, readR);\n\n            let alpha = clamp (1.0f - exp (-6.2831853f * damp / fs), 0.004f, 0.98f);\n            dampState += (delayed - dampState) * alpha;\n\n            let crossFb = float<2> (\n                dampState[0] * (1.0f - pingPong) + dampState[1] * pingPong,\n                dampState[1] * (1.0f - pingPong) + dampState[0] * pingPong\n            );\n\n            buf[writePos] = in + crossFb * fb;\n            writePos++;\n\n            out <- in * 0.65f + dampState * 0.75f;\n            advance();\n        }\n    }\n}\n",
+  "ui_manifest": {
+    "effect_name": "Cloud Pastel Delay",
+    "subtitle": "Soft ping-pong echo with damped shimmer tail",
+    "theme": "sky",
+    "visualizer": "stereo",
+    "xy_pads": [
+      { "label": "Time × Feedback", "x": "timeMs", "y": "feedback", "group": "Echo" }
+    ],
+    "groups": {
+      "timeMs": "Echo",
+      "feedback": "Echo",
+      "dampHz": "Air",
+      "spread": "Air"
+    }
+  },
+  "mix": 0.6,
+  "param_values": {
+    "timeMs": 320.0,
+    "feedback": 46.0,
+    "dampHz": 4200.0,
+    "spread": 75.0
+  }
+}
