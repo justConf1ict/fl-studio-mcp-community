@@ -1,7 +1,9 @@
 import asyncio
+import json
 from pathlib import Path
 import shutil
 import sys
+import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +11,25 @@ import pytest
 from fl_agent import cli, protocol
 from fl_agent.bridge import Bridge, BridgeError
 from fl_agent.diagnostics import connection_report, offline_report
+
+
+@pytest.mark.parametrize("client", ["codex", "claude"])
+def test_cli_prints_config_for_the_actual_venv_and_workspace(client, tmp_path, monkeypatch, capsys):
+    folder = tmp_path / "Keys Studio 乐器"
+    folder.mkdir()
+    monkeypatch.setenv("FL_AGENT_WORKSPACE", str(folder))
+    monkeypatch.setenv("FL_AGENT_SOUND_KIT", "private-library.json")
+    monkeypatch.setenv("API_KEY", "never-echo")
+    monkeypatch.setattr(sys, "argv", ["fl-agent", "config", client])
+    assert cli.main() == 0
+    raw = capsys.readouterr().out
+    assert "never-echo" not in raw and "private-library" not in raw
+    servers = tomllib.loads(raw)["mcp_servers"] if client == "codex" else json.loads(raw)["mcpServers"]
+    entry = servers["fl-agent"]
+    assert entry["command"] == sys.executable
+    assert entry["args"] == ["-m", "fl_agent.cli", "serve"]
+    assert entry["env"] == {"FL_AGENT_WORKSPACE": str(folder.resolve())}
+    assert not list(folder.iterdir())
 
 
 def test_offline_stdio_needs_neither_midi_nor_templates(tmp_path, monkeypatch):

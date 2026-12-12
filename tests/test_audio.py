@@ -40,6 +40,7 @@ def test_level_frequency_pitch_and_lufs(tmp_path):
     assert dynamics["rms_dbfs"] == pytest.approx(-15.051, abs=.005)
     assert dynamics["crest_factor_db"] == pytest.approx(3.0103, abs=.005)
     assert report["stereo"]["correlation"] == pytest.approx(1)
+    assert report["stereo"]["mono_fold_loss_db"] == pytest.approx(0, abs=1e-7)
     assert report["spectrum"]["dominant_bin_hz"] == pytest.approx(1000, abs=12)
     assert report["rhythm_pitch"]["median_periodic_pitch_hz"] == pytest.approx(1000, rel=.02)
     expected = pyloudnorm.Meter(RATE, filter_class="DeMan").integrated_loudness(data)
@@ -63,6 +64,7 @@ def test_silence_short_files_and_intervals(tmp_path):
     assert report["loudness"]["short_term_last_lufs"] is None
     assert report["rhythm_pitch"]["tempo_estimate_bpm"] is None
     assert report["stereo"]["correlation"] is None
+    assert report["stereo"]["mono_fold_loss_db"] is None and not report["stereo"]["mono_cancelled"]
     json.dumps(report, allow_nan=False)
     for start, end in ((1, None), (.02, .02), (-1, None), (0, 2)):
         with pytest.raises(ValueError):
@@ -85,6 +87,10 @@ def test_compare_and_preview(tmp_path):
     loud = wav(tmp_path / "before.wav", np.column_stack([data, -data]))
     quiet = wav(tmp_path / "after.wav", np.column_stack([data/2, -data/2]))
     comparison = compare_audio(loud, quiet)
+    assert comparison["before"]["stereo"]["mono_cancelled"]
+    assert comparison["before"]["stereo"]["mono_fold_loss_db"] is None
+    one_sided = wav(tmp_path / "left.wav", np.column_stack([data, np.zeros_like(data)]))
+    assert analyze_audio(one_sided, "stereo")["stereo"]["mono_fold_loss_db"] == pytest.approx(3.0103, abs=.001)
     assert comparison["after_minus_before"]["rms_dbfs"] == pytest.approx(-6.0206, abs=.002)
     plan = analyze_and_balance_mix(loud)
     assert plan["mode"] == "preview"

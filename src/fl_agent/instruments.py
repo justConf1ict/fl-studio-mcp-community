@@ -296,7 +296,8 @@ def render_score(folder: str, tracks: dict[str, list[Note]], bpm: float, ppq: in
         result = {"source": "offline_instrument_score", "bpm": bpm, "ppq": ppq,
                   "frames": frames, "sample_rate": RATE, "duration_seconds": frames / RATE,
                   "master_trim": trim, "stems": stems, "loudness": analysis["loudness"],
-                  "dynamics": analysis["dynamics"], "wav": str(dest / "mix.wav"),
+                  "dynamics": analysis["dynamics"], "stereo": analysis["stereo"],
+                  "wav": str(dest / "mix.wav"),
                   "midi": str(dest / "performance.mid")}
         (stage / "render.json").write_text(json.dumps(result, allow_nan=False, indent=2), encoding="utf-8")
         if dest.exists():

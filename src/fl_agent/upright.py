@@ -14,8 +14,8 @@ from zipfile import BadZipFile, ZipFile
 
 from .projects import digest, local, workspace
 
-REVISION = "2183b4e7844f33755e97f21ef34bdf6d78a44e87"
-MANIFEST = "7d336ff3195d486008e438baf3e5f12b48f2c6bee3e56c2e6ed02cdeffe9c27d"
+REVISION = "2926f9acebc046b09c524a915c5326aa68758a4d"
+MANIFEST = "062a641a962105d843bdbf8b0015090abce11f1498f255878eed9ad7b9718480"
 URL = f"https://codeload.github.com/justConf1ict/ai-synth-community/zip/{REVISION}"
 PREFIX = f"ai-synth-community-{REVISION}/frontend/public/upright/"
 MAX_ARCHIVE = 16 * 1024 * 1024
@@ -62,7 +62,8 @@ def _verify(folder):
         path = folder / name
         if (not path.is_file() or path.resolve() != path or path.stat().st_size > MAX_FILE
                 or digest(path) != expected):
-            raise ValueError(f"Invalid local piano file {name}. Move the existing upright folder aside before reinstalling.")
+            raise ValueError(f"Different or incomplete piano edition ({name}). Keep your existing files by "
+                             "renaming instruments/upright, then run fl-agent fetch-piano again.")
         return path
 
     manifest = checked("bank.json", MANIFEST)

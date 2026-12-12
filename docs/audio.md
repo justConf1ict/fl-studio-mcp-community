@@ -23,6 +23,7 @@ For the split-track check, set `FL_RENDER_TEST_STEMS` to a JSON array containing
 
 ## Measurements and limits
 
+- `stereo.mono_fold_loss_db` compares the power of a mono downmix, `(L + R) / 2`, with the mean power of the stereo channels. Identical channels lose 0 dB. A one-sided signal loses about 3 dB. Exact cancellation sets `mono_cancelled` and leaves the loss null. Silence and mono inputs have no measurable stereo loss. Check important notes individually because the full mix can hide a weak melody.
 - Use true peak as an estimate. Compliance metering requires a calibrated meter. [ITU-R BS.1770](https://www.itu.int/rec/R-REC-BS.1770-5-202311-I)
 - Tempo and transient estimates may miss legato, half-time or syncopated material. Pitch estimates work best on isolated periodic material.
 - For overlap analysis, choose time-aligned stems rendered at their actual mix levels. Audition flagged regions. Timbre, transients and stereo placement can change perceived masking.

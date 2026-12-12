@@ -39,6 +39,8 @@
 
 ## 音源与分轨
 
+钢琴新版按音高校正了左右麦克风的时间差。更新前若已有旧版，请先把 `instruments/upright` 重命名保留，再执行 `fetch-piano`。`render.json` 的 `stereo.mono_fold_loss_db` 可以帮助发现手机外放时变薄的音色。[指标说明](docs/audio.md#measurements-and-limits)
+
 `list_instruments` 只列出角色和文件可用性。`compose_session` 返回 `piano` 或 `band` 乐谱，把其中的 `tracks`、`bpm`、`ppq` 原样传给 `render_instrument_score`，另给一个新 `folder`。支持 1–12 个角色，每轨最多 256 个音符，VST3 每轨最多 128 个。音符结束时间上限 30 秒，另留 1 秒尾音。长混响需另用 DAW 渲染。
 
 默认钢琴通过 `fetch-piano` 安装。使用自己的音色时，把[示例](examples/sound-kit.example.json)复制到项目根目录，填入已有文件的路径，再设置环境变量。

@@ -8,6 +8,26 @@ import sys
 from .projects import workspace
 
 
+def client_config(client):
+    """Print only the local server command and workspace. Never copy secrets or modify a client."""
+    python = sys.executable  # Resolving a venv symlink can select the system interpreter.
+    args = ["-m", "fl_agent.cli", "serve"]
+    root = str(workspace())
+    if client == "claude":
+        entry = {"command": python, "args": args, "env": {"FL_AGENT_WORKSPACE": root}}
+        return json.dumps({"mcpServers": {"fl-agent": entry}}, indent=2, ensure_ascii=False)
+    return "\n".join([
+        "[mcp_servers.fl-agent]",
+        f"command = {json.dumps(python, ensure_ascii=False)}",
+        f"args = {json.dumps(args)}",
+        "startup_timeout_sec = 30",
+        "tool_timeout_sec = 360",
+        "",
+        "[mcp_servers.fl-agent.env]",
+        f"FL_AGENT_WORKSPACE = {json.dumps(root, ensure_ascii=False)}",
+    ])
+
+
 def diagnose():
     from .bridge import Bridge
     from .diagnostics import connection_report
@@ -31,6 +51,8 @@ def main():
     parser = argparse.ArgumentParser(prog="fl-agent")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("serve")
+    config = sub.add_parser("config", help="Print a ready-to-copy MCP client entry without changing any files")
+    config.add_argument("client", choices=["codex", "claude"])
     check = sub.add_parser("diagnose")
     check.add_argument("--offline", action="store_true", help="Test stdio and a score preview without MIDI")
     audition = sub.add_parser("audition", help="Render a preset in a temporary EffectorIsCode instance")
@@ -52,6 +74,9 @@ def main():
     demo.add_argument("--kind", choices=["loop", "song", "short"], default="loop")
     demo.add_argument("--seed", type=int, default=17)
     args = parser.parse_args()
+    if args.command == "config":
+        print(client_config(args.client))
+        return 0
     if args.command == "serve":
         from .server import mcp
 

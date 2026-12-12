@@ -51,6 +51,7 @@ def test_bank_pitch_velocity_variants_stem_sum_and_midi(studio):
     plan = {"Keys": [event(60, .3), event(60, 1, 96), event(60, 1, 192), event(72, 1, 288)],
             "Hits": [event(36, 1), event(36, .75, 96)]}
     result = audio.render_score("renders/take", plan, 120)
+    assert 0 < result["stereo"]["mono_fold_loss_db"] < 1
     assert 0 < result["master_trim"] < 1
     mixed, rate = sf.read(result["wav"])
     assert rate == 44100 and mixed.shape == (rate * 3, 2)
@@ -165,7 +166,7 @@ def test_fetch_piano_and_custom_score_cli(studio, monkeypatch, capsys):
     assert cli.main() == 0 and Path(json.loads(capsys.readouterr().out)["wav"]).is_file()
     sample = next((studio / "instruments/upright").glob("*.flac"))
     sample.write_bytes(b"changed")
-    with pytest.raises(ValueError, match="Invalid local piano"):
+    with pytest.raises(ValueError, match="Different or incomplete piano"):
         piano.fetch_piano(archive)
     assert sample.read_bytes() == b"changed"
 

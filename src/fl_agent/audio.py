@@ -290,7 +290,11 @@ def analyze_audio(path: str, section: str = "all", start_seconds: float = 0,
                     corr = float(np.clip(cov[0,1]/math.sqrt(cov[0,0]*cov[1,1]), -1, 1))
                 if np.trace(products) > 0:
                     side_ratio = float(np.clip(0.5-products[0,1]/np.trace(products), 0, 1))
-            result["stereo"] = {"correlation": corr, "side_power_fraction": side_ratio}
+            # Power of (L+R)/2 relative to the average channel power. Keep null for
+            # silence, mono input and exact cancellation instead of serializing infinity.
+            loss = -10 * math.log10(1 - side_ratio) if side_ratio is not None and side_ratio < 1 else None
+            result["stereo"] = {"correlation": corr, "side_power_fraction": side_ratio,
+                                "mono_fold_loss_db": loss, "mono_cancelled": side_ratio == 1}
         if "loudness" in wants:
             result["loudness"] = _loudness(tenths)
         if "spectrum" in wants:

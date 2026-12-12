@@ -17,7 +17,7 @@
 
 打开 [`runs/FirstTake`](#输出文件) 中的 `mix.wav` 即可试听。第一段约 24 秒，使用 47 条真实立式钢琴录音，有轻、中、重三档力度和同音轮换。此路径无需 FL Studio、模型密钥或商业音源。安装依赖及第一次下载钢琴时需要网络。`-OfflineOnly` 会跳过 FL 控制器安装。
 
-诊断应显示 `"ok": true`。它检查 MCP 握手、工具、乐谱和预设。`effector_vst3` 在自行编译前可以为空。钢琴下载约 10 MB，仅提取固定版本中通过 SHA-256 校验的音源。下载受限时，可手动保存[同一版本 ZIP](https://codeload.github.com/justConf1ict/ai-synth-community/zip/2183b4e7844f33755e97f21ef34bdf6d78a44e87)，再运行 `.\.venv\Scripts\fl-agent.exe fetch-piano --archive C:\Music\piano.zip`。
+诊断应显示 `"ok": true`。它检查 MCP 握手、工具、乐谱和预设。`effector_vst3` 在自行编译前可以为空。钢琴下载约 10 MB，仅提取固定版本中通过 SHA-256 校验的音源。下载受限时，可手动保存[同一版本 ZIP](https://codeload.github.com/justConf1ict/ai-synth-community/zip/2926f9acebc046b09c524a915c5326aa68758a4d)，再运行 `.\.venv\Scripts\fl-agent.exe fetch-piano --archive C:\Music\piano.zip`。
 
 ### 输出文件
 
@@ -31,10 +31,17 @@
 
 ## 连接 AI 和 FL Studio
 
-1. 在 [Codex 示例](examples/codex-mcp.toml) 或 [Claude 示例](examples/claude-mcp.json) 中填入实际的解释器及 `FL_AGENT_WORKSPACE` 绝对路径。将配置加入客户端后重启对应 MCP 服务。没有实时连接时也可使用音频分析、乐谱、离线乐器和文件工具。
+先在同一目录按需运行其中一条命令。它会打印带本机绝对路径的配置，不会修改任何客户端文件。
+
+```powershell
+.\.venv\Scripts\fl-agent.exe config codex
+.\.venv\Scripts\fl-agent.exe config claude
+```
+
+1. 把结果合并到客户端已有的配置，保留其他服务。重启对应 MCP 服务后即可使用音频分析、乐谱、离线乐器和文件工具。[Codex 示例](examples/codex-mcp.toml) · [Claude 示例](examples/claude-mcp.json)
 2. 实时控制需要支持 MIDI 脚本 API 38 及以上的 FL Studio。保存工程副本，运行 `.\scripts\Install.ps1 -WithVstProbe`。安装器把脚本写到 FL 用户数据目录，更新前备份内容不同的旧文件。自定义数据路径可传 `-UserData`。
 3. 建立两个独立虚拟 MIDI 端口。在 FL 的 MIDI 设置中启用 **FL Agent Commands** 输入并指定 **FL Studio Agent**，启用 **FL Agent Replies** 输出。两者选同一端口号，关闭反向连接。详见[连接与排查](docs/controller-api.md)。
-4. 运行 `.\scripts\Diagnose.ps1`。只有 `"live": true` 才表示收到就绪的控制器响应。每对端口只接一个服务进程。
+4. 运行 `.\scripts\Diagnose.ps1`，或从已连接的客户端调用 `diagnose_connection`。`"live": true` 表示控制器就绪，`"mixer_ready": true` 表示当前加载的脚本支持混音台快照与批量修改。每对端口只接一个服务进程。
 
 可以直接对 AI 说
 
@@ -56,11 +63,13 @@ A local Windows stdio MCP server for FL Studio. Start from the repository root w
 
 For live control, run `.\scripts\Install.ps1 -WithVstProbe`, [configure the two virtual MIDI ports](docs/controller-api.md) and check `.\scripts\Diagnose.ps1`. Use the absolute paths in the [Codex](examples/codex-mcp.toml) or [Claude](examples/claude-mcp.json) example. Capture a mixer snapshot first. Review planned edits before applying them to a project copy. The [optional plugin](docs/effector-is-code.md) includes a standalone, level-matched A/B workflow.
 
+Print the configuration with `.\.venv\Scripts\fl-agent.exe config codex` or `config claude`. Merge the entry with your existing servers. When upgrading the piano from an earlier edition, rename the previous `instruments/upright` directory to keep it, then run `fetch-piano` again.
+
 Run `.\.venv\Scripts\python.exe -m pytest -q` for tests. Host rendering, third-party instruments and native plugin tests require their corresponding local fixtures. See [host checks](docs/audio.md#reproduce-the-host-checks) and [VST3 checks](docs/vst-probe.md).
 
 ## 许可与来源 · Licensing
 
 - 原创 MCP 代码、脚本和 `presets/effector_is_code` 下的预设使用 [MIT](LICENSE)。Original MCP code, scripts and preset files are MIT licensed.
 - `effector_is_code/` 下的原创插件代码单独使用 [AGPL-3.0-only](effector_is_code/LICENSE)。The plugin has separate terms. JUCE, Cmajor and other dependencies retain their own licenses.
-- 可选钢琴录音来自 [Versilian Studios VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Keys/Upright%20Nr1)，遵循 [CC0](https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/LICENSE)。[AI SYNTH 采样清单](https://github.com/justConf1ict/ai-synth-community/blob/2183b4e7844f33755e97f21ef34bdf6d78a44e87/frontend/public/upright/bank.json)
+- 可选钢琴录音来自 [Versilian Studios VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e/Keys/Upright%20Nr1)，遵循 [CC0](https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/LICENSE)。[AI SYNTH 采样清单](https://github.com/justConf1ict/ai-synth-community/blob/2926f9acebc046b09c524a915c5326aa68758a4d/frontend/public/upright/bank.json)
 - Independent project. FL Studio, factory templates, third-party plugins, commercial presets and personal sample libraries are not distributed here.
